@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        style="@style/Ic705SectionTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/generic_touch_ptt_title" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/genericTouchPttHoldButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:text="@string/generic_touch_ptt_hold" />
+
+        <Button
+            android:id="@+id/genericTouchPttToggleButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/generic_touch_ptt_toggle" />
+    </LinearLayout>
+
+    <TextView
+        style="@style/Ic705SectionTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/generic_ext_ptt_preset_title" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/genericPresetVolDownButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:text="@string/generic_preset_vol_down" />
+
+        <Button
+            android:id="@+id/genericPresetHeadsetButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:text="@string/generic_preset_headset" />
+
+        <Button
+            android:id="@+id/genericPresetVolUpButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/generic_preset_vol_up" />
+    </LinearLayout>
+
+    <TextView
+        style="@style/Ic705SectionTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/generic_audio_route_title" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/genericRouteDefaultButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:text="@string/generic_audio_route_default" />
+
+        <Button
+            android:id="@+id/genericRouteSpeakerButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:text="@string/generic_audio_route_speaker" />
+
+        <Button
+            android:id="@+id/genericRouteEarpieceButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/generic_audio_route_earpiece" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/genericQuickHintText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="@string/generic_quick_hint"
+        android:textColor="@color/ic705_text_secondary"
+        android:textSize="@dimen/ic705_caption_text_size" />
+</LinearLayout>

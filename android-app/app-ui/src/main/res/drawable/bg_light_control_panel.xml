@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/ic705_light_card" />
+    <stroke android:width="@dimen/ic705_border_width" android:color="@color/ic705_light_card_border" />
+    <corners android:radius="@dimen/ic705_card_radius" />
+</shape>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ic705" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/ic705_card</item>
+        <item name="colorPrimaryDark">@color/ic705_background</item>
+        <item name="colorAccent">@color/ic705_accent</item>
+        <!-- 必须引用颜色资源，不能写 #AARRGGBB 字面量：实测字面量会触发
+             DSJ-HECH1A1（7.1.2 / Adreno 506）硬件加速渲染平铺花屏。 -->
+        <item name="android:windowBackground">@color/ic705_background</item>
+        <item name="android:statusBarColor">@color/ic705_header_bg</item>
+        <item name="android:textColorPrimary">@color/ic705_text_primary</item>
+    </style>
+
+    <style name="Theme.Ic705.Light" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/ic705_light_header_bg</item>
+        <item name="colorPrimaryDark">@color/ic705_light_header_bg</item>
+        <item name="colorAccent">@color/ic705_accent</item>
+        <!-- 同样强制引用 @color/...，防止 DSJ-HECH1A1 平铺花屏 -->
+        <item name="android:windowBackground">@color/ic705_light_background</item>
+        <item name="android:statusBarColor">@color/ic705_light_header_bg</item>
+        <item name="android:textColorPrimary">@color/ic705_light_text_primary</item>
+    </style>
+
+    <!-- F1/F2/F3 全屏无边框无动画固件页面 Dialog 主题（严守 @color/... 背景防花屏） -->
+    <style name="Theme.Ic705.FullScreenDialog" parent="Theme.Ic705">
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowFrame">@null</item>
+        <item name="android:windowBackground">@color/ic705_background</item>
+        <item name="android:statusBarColor">@color/ic705_header_bg</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
+    <style name="Theme.Ic705.Light.FullScreenDialog" parent="Theme.Ic705.Light">
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowFrame">@null</item>
+        <item name="android:windowBackground">@color/ic705_light_background</item>
+        <item name="android:statusBarColor">@color/ic705_light_header_bg</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>

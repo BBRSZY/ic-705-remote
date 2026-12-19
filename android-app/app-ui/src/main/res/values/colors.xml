@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        ICOM IC-705 & ICMultiMeter UI 视觉设计参考规范 Color Tokens
+        注意：themes.xml 的 android:windowBackground 必须继续引用 @color/...，
+        严禁写色值字面量（防 DSJ-HECH1A1 / Adreno 506 硬件加速渲染平铺花屏）。
+    -->
+    <color name="ic705_background">#FF000000</color>
+    <color name="ic705_display_black">#FF000000</color>
+    <color name="ic705_host_bg">#FF000000</color>
+    <color name="ic705_header_bg">#FF383C40</color>
+    <color name="ic705_card">#FF0C0E10</color>
+    <color name="ic705_bar_sub">#FF121417</color>
+    <color name="ic705_card_border">#FF484848</color>
+    <color name="ic705_divider_metal">#FF2C3034</color>
+    <color name="ic705_metal_border">#FF4A4E54</color>
+
+    <color name="ic705_accent">#FF58A0C8</color>
+    <color name="ic705_cyan_glow">#FF40C4D8</color>
+    <color name="ic705_tile_cyan">#FF30C8C8</color>
+    <color name="ic705_scope_green">#FF2EE070</color>
+    <color name="ic705_connected_green">#FF34D058</color>
+    <color name="ic705_freq">#FFFFFFFF</color>
+    <color name="ic705_text_primary">#FFFFFFFF</color>
+    <color name="ic705_text_secondary">#FFD2D2D2</color>
+    <color name="ic705_text_muted">#FF8A929A</color>
+    <color name="ic705_badge_inactive_text">#FF5A6068</color>
+
+    <color name="ic705_warn">#FFE07818</color>
+    <color name="ic705_danger">#FFE81020</color>
+    <color name="ic705_ok">#FF34D058</color>
+
+    <color name="ic705_btn_normal">#FF222529</color>
+    <color name="ic705_btn_active">#FF305070</color>
+    <color name="ic705_tx_badge_bg">#FF2A080C</color>
+    <color name="ic705_rx_badge_bg">#FF081E24</color>
+    <color name="ic705_record_btn_bg">#FF30080C</color>
+    <color name="ic705_rec_badge_bg">#FF140204</color>
+    <color name="ic705_highlight_row_bg">#FF58A0C8</color>
+    <color name="ic705_highlight_row_text">#FF0D1B2A</color>
+    <color name="ic705_highlight_row_subtext">#FF1B3348</color>
+
+    <!-- 亮色主题 Color Tokens（延续 ICOM 仪器语义色，提升日光户外可读性） -->
+    <color name="ic705_light_background">#FFF2F4F8</color>
+    <color name="ic705_light_display_bg">#FFFFFFFF</color>
+    <color name="ic705_light_header_bg">#FFDCE3ED</color>
+    <color name="ic705_light_header_end">#FFCBD5E1</color>
+    <color name="ic705_light_card">#FFFFFFFF</color>
+    <color name="ic705_light_bar_sub">#FFE5E9F0</color>
+    <color name="ic705_light_card_border">#FFC5CDD8</color>
+    <color name="ic705_light_freq">#FF0D1B2A</color>
+    <color name="ic705_light_text_primary">#FF0F172A</color>
+    <color name="ic705_light_text_secondary">#FF334155</color>
+    <color name="ic705_light_text_muted">#FF64748B</color>
+    <color name="ic705_light_btn_top">#FFF8FAFC</color>
+    <color name="ic705_light_btn_bot">#FFE2E8F0</color>
+    <color name="ic705_light_btn_border">#FF94A3B8</color>
+    <color name="ic705_light_cyan_dark">#FF0F766E</color>
+    <color name="ic705_light_rx_badge_bg">#FFE0F2FE</color>
+    <color name="ic705_light_tx_badge_bg">#FFFEE2E2</color>
+    <color name="ic705_icon_bg">#FF0A0D12</color>
+</resources>

@@ -1,0 +1,760 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ic705_background"
+    android:orientation="vertical">
+
+    <!-- 顶部返回与标题栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_header_bar"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp">
+
+        <Button
+            android:id="@+id/backButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/btn_back_main" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_title"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_title_text_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/settingsLinkSummaryText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="未连接 | 链路未选择"
+                android:textColor="@color/ic705_text_secondary"
+                android:textSize="@dimen/ic705_caption_text_size" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="8dp">
+
+            <!-- 1. 连接配置（Wi-Fi + 蓝牙 + bodycam HFP 联动） -->
+            <LinearLayout
+                android:id="@+id/connectionCard"
+                style="@style/Ic705CardControl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/ic705_card_gap">
+
+                <!-- Wi-Fi 参数折叠标题行 -->
+                <LinearLayout
+                    android:id="@+id/wifiParamsHeaderRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/ic705_bar_sub"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="6dp">
+
+                    <TextView
+                        android:id="@+id/wifiParamsTitleText"
+                        style="@style/Ic705SectionTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="Wi-Fi 参数：未填写 IP" />
+
+                    <TextView
+                        android:id="@+id/wifiParamsArrowText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▼"
+                        android:textColor="@color/ic705_accent"
+                        android:textSize="@dimen/ic705_body_text_size"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Wi-Fi 参数填写区（默认折叠，必填为空时自动展开） -->
+                <LinearLayout
+                    android:id="@+id/wifiParamsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            style="@style/Ic705SectionTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Wi-Fi 快捷预设" />
+
+                        <Button
+                            android:id="@+id/presetApButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:text="机内热点" />
+
+                        <Button
+                            android:id="@+id/presetLanButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="局域网" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/ic705_row_gap"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/hostInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="2"
+                            android:autofillHints="none"
+                            android:hint="@string/hint_host"
+                            android:inputType="text"
+                            android:minHeight="@dimen/ic705_input_min_height"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_input_text_size" />
+
+                        <EditText
+                            android:id="@+id/portInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:autofillHints="none"
+                            android:hint="@string/hint_port"
+                            android:inputType="number"
+                            android:minHeight="@dimen/ic705_input_min_height"
+                            android:text="50001"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_input_text_size" />
+
+                        <EditText
+                            android:id="@+id/civAddressInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="0.8"
+                            android:autofillHints="none"
+                            android:hint="@string/hint_civ_addr"
+                            android:inputType="text"
+                            android:minHeight="@dimen/ic705_input_min_height"
+                            android:text="A4"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_input_text_size" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/ic705_row_gap"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/userInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:autofillHints="username"
+                            android:hint="@string/hint_user"
+                            android:inputType="text"
+                            android:minHeight="@dimen/ic705_input_min_height"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_input_text_size" />
+
+                        <EditText
+                            android:id="@+id/passwordInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:autofillHints="password"
+                            android:hint="@string/hint_password"
+                            android:inputType="textPassword"
+                            android:minHeight="@dimen/ic705_input_min_height"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_input_text_size" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 蓝牙设备折叠标题行 -->
+                <LinearLayout
+                    android:id="@+id/btParamsHeaderRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/ic705_row_gap"
+                    android:background="@color/ic705_bar_sub"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="6dp">
+
+                    <TextView
+                        android:id="@+id/btParamsTitleText"
+                        style="@style/Ic705SectionTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="蓝牙设备：未选择" />
+
+                    <TextView
+                        android:id="@+id/btParamsArrowText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▼"
+                        android:textColor="@color/ic705_accent"
+                        android:textSize="@dimen/ic705_body_text_size"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- 蓝牙设备选择区（默认折叠，无已配对或未选定设备时自动展开） -->
+                <LinearLayout
+                    android:id="@+id/btParamsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/bluetoothSpinnerBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_btn_icom_dark"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/ic705_btn_compact_height"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp">
+
+                        <Spinner
+                            android:id="@+id/bluetoothSpinner"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@null" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="▼"
+                            android:textColor="@color/ic705_accent"
+                            android:textSize="@dimen/ic705_body_text_size"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 连接核心操作区：仅保留 Wi-Fi 连接 / 蓝牙连接 / 断开 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/ic705_row_gap"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/connectWifiButton"
+                        style="@style/Ic705ActionButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:text="@string/btn_connect_wifi"
+                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                        app:autoSizeMinTextSize="10sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform" />
+
+                    <Button
+                        android:id="@+id/connectBluetoothButton"
+                        style="@style/Ic705ActionButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:text="@string/btn_connect_bt"
+                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                        app:autoSizeMinTextSize="10sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform" />
+
+                    <Button
+                        android:id="@+id/disconnectButton"
+                        style="@style/Ic705ActionButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/btn_disconnect"
+                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                        app:autoSizeMinTextSize="10sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform" />
+                </LinearLayout>
+
+                <!-- bodycam 专属：蓝牙 HFP 双向语音并入连接模块（generic 保持 GONE） -->
+                <LinearLayout
+                    android:id="@+id/settingsHfpContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- 2. 显示_反馈_省电（默认折叠，bodycam 5 项 / generic 仅通用 2 项） -->
+            <LinearLayout
+                android:id="@+id/displayFeedbackPowerCard"
+                style="@style/Ic705CardControl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/ic705_card_gap">
+
+                <LinearLayout
+                    android:id="@+id/displayFeedbackHeaderRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/ic705_bar_sub"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="6dp">
+
+                    <TextView
+                        android:id="@+id/displayFeedbackToggleTitleText"
+                        style="@style/Ic705SectionTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="显示_反馈_省电" />
+
+                    <TextView
+                        android:id="@+id/displayFeedbackToggleArrowText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▼"
+                        android:textColor="@color/ic705_accent"
+                        android:textSize="@dimen/ic705_body_text_size"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/displayFeedbackContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <CheckBox
+                        android:id="@+id/checkShowMainStatusBar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="显示主界面顶部状态栏"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <CheckBox
+                        android:id="@+id/checkLowPerformanceMode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/ic705_row_gap"
+                        android:checked="false"
+                        android:text="低性能占用"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <!-- bodycam 专属：盲操 LED、异常震动、户外 CPU 省电限频（generic 保持 GONE） -->
+                    <LinearLayout
+                        android:id="@+id/bodycamFeedbackPowerContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/ic705_row_gap"
+                        android:orientation="vertical"
+                        android:visibility="gone" />
+
+                    <!-- 省电白名单豁免 + 试麦通道检测 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/batteryWhitelistButton"
+                            style="@style/Ic705ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="省电白名单"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="11sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/probeMicButton"
+                            style="@style/Ic705ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="试麦通道检测"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="11sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/fm2018HintText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/fm2018_hint"
+                        android:textColor="@color/ic705_warn"
+                        android:textSize="@dimen/ic705_caption_text_size"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 3. 发射音源与音频桥接（默认折叠，点击展开） -->
+            <LinearLayout
+                android:id="@+id/txAudioBridgeModuleCard"
+                style="@style/Ic705CardControl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/ic705_card_gap"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/txAudioBridgeHeaderRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/ic705_bar_sub"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="6dp">
+
+                    <TextView
+                        android:id="@+id/txAudioBridgeToggleTitleText"
+                        style="@style/Ic705SectionTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="发射音源与音频桥接（点击展开）" />
+
+                    <TextView
+                        android:id="@+id/txAudioBridgeToggleArrowText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▼"
+                        android:textColor="@color/ic705_accent"
+                        android:textSize="@dimen/ic705_body_text_size"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/txAudioBridgeConfigContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/txSourceMicButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="麦克风"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/txSourceFileButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="本地文件"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/txSourceBridgeButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="应用内录"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/txSourceUnsupportedHintText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="应用音频桥接需 Android 10+（当前 API 25 不支持）"
+                        android:textColor="@color/ic705_text_secondary"
+                        android:textSize="@dimen/ic705_caption_text_size"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/txSourceBtHintText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="当前为蓝牙仅控制链路，发射音源仅 WLAN 音频链路可用"
+                        android:textColor="@color/ic705_warn"
+                        android:textSize="@dimen/ic705_caption_text_size"
+                        android:visibility="gone" />
+
+                    <!-- T1-T6 语音发射文件槽位（参考 IC-705 VOICE TX） -->
+                    <LinearLayout
+                        android:id="@+id/localAudioConfigContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/ic705_row_gap"
+                        android:orientation="vertical"
+                        android:visibility="visible">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="语音槽位 T1–T6（点选默认槽位，亦可在功能设置绑定实体键一键发射）"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_caption_text_size" />
+
+                        <LinearLayout
+                            android:id="@+id/txAudioSlotListContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="vertical" />
+
+                        <CheckBox
+                            android:id="@+id/checkLocalAudioLoop"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:checked="false"
+                            android:text="主 PTT 本地文件循环播放（实体键一键发射始终单次播完即停）"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_body_text_size" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/playbackBridgeConfigContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/ic705_row_gap"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/playbackBridgeStatusText"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="状态：未授权"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_body_text_size" />
+
+                        <Button
+                            android:id="@+id/authorizePlaybackBridgeButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="授权/重连" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/txBridgeGainContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/ic705_row_gap"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="visible">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="输入增益"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_body_text_size" />
+
+                        <SeekBar
+                            android:id="@+id/txBridgeGainSeekBar"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:max="32"
+                            android:progress="20" />
+
+                        <TextView
+                            android:id="@+id/txBridgeGainValueText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:minWidth="52dp"
+                            android:text="0 dB"
+                            android:textColor="@color/ic705_accent"
+                            android:textSize="@dimen/ic705_body_text_size" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 4. 连接日志（默认折叠，点击在最下方展开） -->
+            <LinearLayout
+                style="@style/Ic705CardControl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:id="@+id/logHeaderRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp">
+
+                    <TextView
+                        android:id="@+id/logToggleTitleText"
+                        style="@style/Ic705SectionTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="连接日志（点击展开）" />
+
+                    <TextView
+                        android:id="@+id/logToggleArrowText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▼"
+                        android:textColor="@color/ic705_accent"
+                        android:textSize="@dimen/ic705_body_text_size"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/logBodyContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <Button
+                        android:id="@+id/clearLogButton"
+                        style="@style/Ic705CompactButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="end"
+                        android:text="清空日志" />
+
+                    <TextView
+                        android:id="@+id/logText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/ic705_text_secondary"
+                        android:textSize="@dimen/ic705_caption_text_size" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/authorSignatureText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="4dp"
+                android:gravity="center"
+                android:text="IC705 remote"
+                android:textColor="@color/ic705_text_secondary"
+                android:textSize="@dimen/ic705_caption_text_size" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

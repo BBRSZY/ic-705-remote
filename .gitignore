@@ -1,0 +1,62 @@
+# Gradle / Android build outputs
+.gradle/
+**/build/
+android-app/build/
+android-app/.gradle/
+android-app/captures/
+android-app/.cxx/
+android-app/.kotlin/
+*.hprof
+
+# Local SDK / real-radio credentials (NEVER commit)
+local.properties
+android-app/local.properties
+
+# Signing keys & certificates
+*.jks
+*.keystore
+*.pem
+*.key
+*.p12
+*.pfx
+*.cer
+*.crt
+
+# Build artifacts, archives & manuals
+*.apk
+*.aab
+*.ap_
+*.dex
+*.zip
+*.tar.gz
+*.7z
+*.rar
+*.pdf
+
+# Logs & packet captures
+*.log
+*.pcap
+*.pcapng
+*.cap
+diag_*.txt
+*_live_*.txt
+
+# IDE / Editor configs
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <CheckBox
+        android:id="@+id/checkBodycamHfpAutoAudio"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="蓝牙连台自动拉起 HFP 语音"
+        android:textColor="@color/ic705_text_primary"
+        android:textSize="@dimen/ic705_body_text_size" />
+
+    <CheckBox
+        android:id="@+id/checkBodycamAutoSyncModInput"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="自动同步电台 MOD Input"
+        android:textColor="@color/ic705_text_primary"
+        android:textSize="@dimen/ic705_body_text_size" />
+
+    <!-- HFP 手动控制默认折叠小行，避免撑高首屏 -->
+    <LinearLayout
+        android:id="@+id/bodycamHfpManualHeaderRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@color/ic705_bar_sub"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="5dp">
+
+        <TextView
+            android:id="@+id/bodycamHfpManualTitleText"
+            style="@style/Ic705SectionTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="HFP 手动控制" />
+
+        <TextView
+            android:id="@+id/bodycamHfpManualArrowText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="▼"
+            android:textColor="@color/ic705_accent"
+            android:textSize="@dimen/ic705_body_text_size"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/bodycamHfpManualContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/bodycamHfpStatusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="HFP设备: 无 | mAudioState=0 (DISCONNECTED)"
+            android:textColor="@color/ic705_text_secondary"
+            android:textSize="@dimen/ic705_caption_text_size" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/bodycamHfpConnectAudioButton"
+                style="@style/Ic705CompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1.3"
+                android:text="连接 HFP 音频"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/bodycamHfpDisconnectAudioButton"
+                style="@style/Ic705CompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1.3"
+                android:text="断开 HFP 音频"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/bodycamHfpRefreshButton"
+                style="@style/Ic705CompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="0.8"
+                android:text="刷新"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

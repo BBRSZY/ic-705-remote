@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <CheckBox
+        android:id="@+id/checkBodycamLedFeedback"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checked="true"
+        android:text="盲操 LED 指示灯（发射红 / 收信绿 / 待机蓝 / 异常红闪3次）"
+        android:textColor="@color/ic705_text_primary"
+        android:textSize="@dimen/ic705_body_text_size" />
+
+    <CheckBox
+        android:id="@+id/checkBodycamAlarmVibrate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:checked="true"
+        android:text="异常 3 次震动告警（发射中不震动）"
+        android:textColor="@color/ic705_text_primary"
+        android:textSize="@dimen/ic705_body_text_size" />
+
+    <Button
+        android:id="@+id/bodycamTestFeedbackButton"
+        style="@style/Ic705CompactButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/ic705_row_gap"
+        android:text="测试灯效与告警"
+        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+        app:autoSizeMinTextSize="11sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/ic705_row_gap"
+        android:text="户外 CPU 省电限频（msm8953，Root 实时生效）"
+        android:textColor="@color/ic705_text_secondary"
+        android:textSize="@dimen/ic705_caption_text_size" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/bodycamCpuStandardButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:text="标准 2.21G"
+            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+            app:autoSizeMinTextSize="10sp"
+            app:autoSizeStepGranularity="1sp"
+            app:autoSizeTextType="uniform" />
+
+        <Button
+            android:id="@+id/bodycamCpuBalancedButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:text="均衡 1.40G"
+            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+            app:autoSizeMinTextSize="10sp"
+            app:autoSizeStepGranularity="1sp"
+            app:autoSizeTextType="uniform" />
+
+        <Button
+            android:id="@+id/bodycamCpuExtremeButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="极致 1.04G"
+            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+            app:autoSizeMinTextSize="10sp"
+            app:autoSizeStepGranularity="1sp"
+            app:autoSizeTextType="uniform" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/bodycamCpuStatusText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="当前实际：读取中..."
+        android:textColor="@color/ic705_text_secondary"
+        android:textSize="@dimen/ic705_caption_text_size" />
+</LinearLayout>

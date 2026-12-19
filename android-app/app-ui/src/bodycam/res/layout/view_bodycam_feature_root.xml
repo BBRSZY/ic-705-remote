@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- 上下分区线：与上方主 PTT / 4 通道侧键区分 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="8dp"
+        android:background="@color/ic705_card_border" />
+
+    <TextView
+        style="@style/Ic705SectionTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="底层全局接管与 Fn 组合键" />
+
+    <CheckBox
+        android:id="@+id/checkBodycamGlobalKernelKeys"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:checked="true"
+        android:text="底层全局物理按键（熄屏/后台接管全部侧键）"
+        android:textColor="@color/ic705_text_primary"
+        android:textSize="@dimen/ic705_body_text_size" />
+
+    <!-- Fn 修饰键录制行 -->
+    <TextView
+        android:id="@+id/bodycamFnKeySummaryText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Fn 修饰键：未录键"
+        android:textColor="@color/ic705_text_primary"
+        android:textSize="@dimen/ic705_body_text_size" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/bodycamFnKeyLearnButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="2"
+            android:text="录 Fn 键"
+            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+            app:autoSizeMinTextSize="11sp"
+            app:autoSizeStepGranularity="1sp"
+            app:autoSizeTextType="uniform" />
+
+        <Button
+            android:id="@+id/bodycamFnKeyClearButton"
+            style="@style/Ic705CompactButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="清空"
+            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+            app:autoSizeMinTextSize="11sp"
+            app:autoSizeStepGranularity="1sp"
+            app:autoSizeTextType="uniform" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/ic705_row_gap"
+        android:text="组合键（先按住 Fn 再按目标键触发，单独短按 Fn 仍触发原单键）"
+        android:textColor="@color/ic705_text_secondary"
+        android:textSize="@dimen/ic705_caption_text_size" />
+
+    <LinearLayout
+        android:id="@+id/bodycamComboListContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="vertical" />
+</LinearLayout>

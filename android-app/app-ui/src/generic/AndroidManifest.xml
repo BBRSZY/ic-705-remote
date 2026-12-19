@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!-- 通用安卓版：开启硬件加速以保障频谱瀑布图与滚动流畅度，当前锁定竖屏 -->
+        <activity
+            android:name=".MainActivity"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="portrait"
+            tools:node="merge" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="portrait"
+            tools:node="merge" />
+    </application>
+
+</manifest>

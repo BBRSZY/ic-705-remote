@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application>
+        <!-- DSJ-HECH1A1（Android 7.1.2 / Adreno 506）防花屏硬约束：强制关闭硬件加速与竖屏锁定 -->
+        <activity
+            android:name=".MainActivity"
+            android:hardwareAccelerated="false"
+            android:screenOrientation="portrait"
+            tools:node="merge" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:hardwareAccelerated="false"
+            android:screenOrientation="portrait"
+            tools:node="merge" />
+
+        <activity
+            android:name=".FeatureSettingsActivity"
+            android:hardwareAccelerated="false"
+            android:screenOrientation="portrait"
+            tools:node="merge" />
+
+        <!-- 执法记录仪专属：实体 PTT 厂家广播静态接收器（兼容熄屏唤醒接收） -->
+        <receiver
+            android:name="com.ic705.hardware.VendorKeyBroadcastReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.KEY_EVENT" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

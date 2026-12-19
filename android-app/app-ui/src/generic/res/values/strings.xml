@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IC705 remote</string>
+    <string name="generic_touch_ptt_title">触屏 PTT 模式</string>
+    <string name="generic_touch_ptt_hold">按住发射</string>
+    <string name="generic_touch_ptt_toggle">点按锁定</string>
+    <string name="generic_ext_ptt_preset_title">外接 PTT 一键绑定（通道 1）</string>
+    <string name="generic_preset_vol_down">音量减·按住</string>
+    <string name="generic_preset_headset">线控·锁定</string>
+    <string name="generic_preset_vol_up">音量加·按住</string>
+    <string name="generic_audio_route_title">通用版音频输出路由</string>
+    <string name="generic_audio_route_default">系统默认</string>
+    <string name="generic_audio_route_speaker">外放</string>
+    <string name="generic_audio_route_earpiece">听筒</string>
+    <string name="generic_quick_hint">提示：已启用全面屏安全边距；蓝牙外接 PTT 可在上方 1~3 号槽位点“录键”并选择 PTT 动作。</string>
+</resources>

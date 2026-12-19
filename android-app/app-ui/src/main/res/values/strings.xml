@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IC705 remote</string>
+    <string name="label_wifi">Wi-Fi（电台 IP / 账号密码）</string>
+    <string name="hint_host">电台 IP，例如 192.168.59.1</string>
+    <string name="hint_port">控制端口（默认 50001）</string>
+    <string name="hint_user">用户名</string>
+    <string name="hint_password">密码</string>
+    <string name="btn_connect_wifi">Wi-Fi 连接</string>
+    <string name="btn_connect_bt">蓝牙连接</string>
+    <string name="btn_disconnect">断开</string>
+    <string name="label_bluetooth">已配对蓝牙设备</string>
+    <string name="no_bonded_bt">没有已配对的蓝牙设备</string>
+    <string name="label_frequency">频率</string>
+    <string name="frequency_placeholder">--.---.--- MHz</string>
+    <string name="label_status">连接状态</string>
+    <string name="status_idle">未连接</string>
+    <string name="label_log">连接日志</string>
+    <string name="keepalive_channel">电台连接保持</string>
+    <string name="keepalive_title">IC-705 连接保持中</string>
+    <string name="keepalive_text">保持 Wi-Fi/蓝牙链路与按键响应</string>
+    <string name="permission_needed">需要授予权限才能连接电台</string>
+
+    <string name="btn_toggle_conn">连接/日志</string>
+    <string name="btn_feature_settings">功能设置</string>
+    <string name="btn_settings">连接设置</string>
+    <string name="feature_settings_title">功能设置</string>
+    <string name="settings_title">连接设置</string>
+    <string name="btn_back_main">← 返回</string>
+    <string name="hint_civ_addr">CI-V 地址(Hex，如 A4)</string>
+    <string name="fm2018_hint">DSJ-HECH1A1 重启后若麦无声，请先开一次出厂记录仪激活 FM2018 后退出</string>
+    <string name="btn_compact_mode">精简</string>
+    <string name="btn_full_mode">完整</string>
+    <string name="scope_title">频谱瀑布图</string>
+    <string name="scope_waiting">等待频谱扫频数据…</string>
+    <string name="meter_title">多用表</string>
+    <string name="controls_title">功能与电平</string>
+    <string name="ptt_hold_to_tx">按住发射 PTT</string>
+    <string name="ptt_transmitting">发射中（松开停止）</string>
+    <string name="ptt_aborted_release">发射已中止（请松开按键）</string>
+    <string name="off_alarm_text">警告：电台停发未确认，可能仍在发射！</string>
+    <string name="off_alarm_ack">已知晓</string>
+</resources>

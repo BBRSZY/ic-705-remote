@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Ic705CardDisplay">
+        <item name="android:background">@drawable/bg_display_panel</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:padding">@dimen/ic705_card_padding</item>
+    </style>
+
+    <style name="Ic705CardControl">
+        <item name="android:background">@drawable/bg_control_panel</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:padding">@dimen/ic705_card_padding</item>
+    </style>
+
+    <style name="Ic705SectionTitle">
+        <item name="android:textColor">@color/ic705_text_primary</item>
+        <item name="android:textSize">@dimen/ic705_section_text_size</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- 统一按钮规范：wrap_content + 合理 minHeight + 紧凑内边距，严防 640x960 小屏下文字被裁切 -->
+    <style name="Ic705ActionButton">
+        <item name="android:background">@drawable/bg_btn_icom_dark</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">@dimen/ic705_btn_min_height</item>
+        <item name="android:gravity">center</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:paddingStart">@dimen/ic705_btn_h_padding</item>
+        <item name="android:paddingEnd">@dimen/ic705_btn_h_padding</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/ic705_text_primary</item>
+        <item name="android:textSize">@dimen/ic705_btn_text_size</item>
+    </style>
+
+    <style name="Ic705CompactButton" parent="Ic705ActionButton">
+        <item name="android:minHeight">@dimen/ic705_btn_compact_height</item>
+        <item name="android:paddingStart">@dimen/ic705_btn_compact_h_padding</item>
+        <item name="android:paddingEnd">@dimen/ic705_btn_compact_h_padding</item>
+    </style>
+
+    <style name="Ic705MainCardDisplay">
+        <item name="android:background">@color/ic705_display_black</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingStart">@dimen/ic705_main_card_padding</item>
+        <item name="android:paddingEnd">@dimen/ic705_main_card_padding</item>
+        <item name="android:paddingTop">3dp</item>
+        <item name="android:paddingBottom">3dp</item>
+    </style>
+
+    <style name="Ic705MainCardControl">
+        <item name="android:background">@color/ic705_display_black</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingStart">@dimen/ic705_main_card_padding</item>
+        <item name="android:paddingEnd">@dimen/ic705_main_card_padding</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+    </style>
+
+    <style name="Ic705MainCompactButton" parent="Ic705CompactButton">
+        <item name="android:minHeight">@dimen/ic705_main_compact_btn_height</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+    </style>
+
+    <!-- 效果图双行玻璃磁贴（PRE / NB / NR / ANF / COMP / ATT） -->
+    <style name="Ic705FunctionTile">
+        <item name="android:background">@drawable/bg_tile_glass</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">@dimen/ic705_main_tile_min_height</item>
+        <item name="android:gravity">center</item>
+        <item name="android:singleLine">false</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:lineSpacingMultiplier">0.92</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:paddingStart">3dp</item>
+        <item name="android:paddingEnd">3dp</item>
+        <item name="android:paddingTop">1dp</item>
+        <item name="android:paddingBottom">1dp</item>
+        <item name="android:textColor">@color/ic705_text_primary</item>
+        <item name="android:textSize">@dimen/ic705_tile_text_size</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>

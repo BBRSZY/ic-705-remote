@@ -1,0 +1,119 @@
+package com.ic705.app.edition
+
+import com.ic705.hardware.CustomKeyAction
+import com.ic705.hardware.CustomSlotConfig
+import com.ic705.hardware.HardwareKeyPolicy
+import com.ic705.protocol.civ.DtcsPolarity
+import com.ic705.protocol.civ.DuplexMode
+import com.ic705.protocol.civ.MemoryChannelInfo
+import com.ic705.protocol.civ.Mode
+import com.ic705.protocol.civ.ToneMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EditionProfileTest {
+
+    @Test
+    fun genericProfileDecouplesBodycamSpecifics() {
+        val profile = EditionProfileProvider.create()
+
+        assertEquals("generic", profile.editionId)
+        assertFalse(profile.layoutPolicy.defaultLowPerformanceMode)
+        assertEquals(20, profile.layoutPolicy.defaultScopeFps)
+        assertEquals(HardwareKeyPolicy.GENERIC_ANDROID, profile.pttKeyPolicy.hardwareKeyPolicy)
+        assertNull(profile.pttKeyPolicy.hardwareKeyPolicy.primaryPttKeyCode)
+        assertTrue(profile.pttKeyPolicy.hardwareKeyPolicy.lockPrimaryPttKey)
+        assertFalse(profile.pttKeyPolicy.hardwareKeyPolicy.vendorBroadcastEnabled)
+        assertTrue(profile.pttKeyPolicy.supportsTouchPttToggleMode)
+        assertFalse(profile.quickActionPolicy.showDeviceMicHint)
+        assertNull(profile.quickActionPolicy.deviceMicHintResId)
+        assertFalse(profile.pttKeyPolicy.formatMainHardwareStatus("未触发", false, false).contains("286"))
+        assertFalse(profile.quickActionPolicy.micProbeFailureDetail.contains("DSJ-HECH1A1"))
+    }
+
+    @Test
+    fun genericProfileFormatsTouchPttTextsForHoldAndToggleModes() {
+        val pttPolicy = EditionProfileProvider.create().pttKeyPolicy
+
+        assertEquals("按住发射 PTT", pttPolicy.formatTouchPttIdleText(toggleMode = false))
+        assertEquals("点按锁定发射 PTT", pttPolicy.formatTouchPttIdleText(toggleMode = true))
+        assertEquals(
+            "发射中（松开停止） TOT 120s",
+            pttPolicy.formatTouchPttTransmittingText(toggleMode = false, totRemainingSec = 120)
+        )
+        assertEquals(
+            "发射中（再按停止） TOT 95s",
+            pttPolicy.formatTouchPttTransmittingText(toggleMode = true, totRemainingSec = 95)
+        )
+    }
+
+    @Test
+    fun windowInsetsPaddingDoesNotAccumulateOnRepeatedCallbacks() {
+        val base = ViewPadding(left = 8, top = 4, right = 8, bottom = 6)
+
+        val first = GenericWindowInsetsHelper.computeSafePadding(
+            base = base,
+            insetLeft = 0,
+            insetTop = 96,
+            insetRight = 0,
+            insetBottom = 48
+        )
+        val second = GenericWindowInsetsHelper.computeSafePadding(
+            base = base,
+            insetLeft = 0,
+            insetTop = 96,
+            insetRight = 0,
+            insetBottom = 48
+        )
+        val negativeClamped = GenericWindowInsetsHelper.computeSafePadding(
+            base = base,
+            insetLeft = -10,
+            insetTop = 0,
+            insetRight = -5,
+            insetBottom = 24
+        )
+
+        assertEquals(ViewPadding(8, 100, 8, 54), first)
+        assertEquals(first, second)
+        assertEquals(ViewPadding(8, 4, 8, 30), negativeClamped)
+    }
+
+    @Test
+    fun audioRouteParsesKnownIdsAndFallsBackToDefault() {
+        assertEquals(AudioOutputRoute.DEFAULT, AudioOutputRoute.fromId("default"))
+        assertEquals(AudioOutputRoute.SPEAKER, AudioOutputRoute.fromId("speaker"))
+        assertEquals(AudioOutputRoute.EARPIECE, AudioOutputRoute.fromId("earpiece"))
+        assertEquals(AudioOutputRoute.DEFAULT, AudioOutputRoute.fromId(null))
+        assertEquals(AudioOutputRoute.DEFAULT, AudioOutputRoute.fromId("unknown_route"))
+    }
+
+    @Test
+    fun pttPresetReplacesTargetSlotAndClearsDuplicateKeyOnOtherSlots() {
+        val existing = listOf(
+            CustomSlotConfig(1, keyCode = 25, keyName = "KEYCODE_VOLUME_DOWN", action = CustomKeyAction.FREQ_DOWN),
+            CustomSlotConfig(2, keyCode = 79, keyName = "KEYCODE_HEADSETHOOK", action = CustomKeyAction.TOGGLE_NR),
+            CustomSlotConfig(3, keyCode = 24, keyName = "KEYCODE_VOLUME_UP", action = CustomKeyAction.FREQ_UP),
+            CustomSlotConfig(4, keyCode = 131, keyName = "KEYCODE_F1", action = CustomKeyAction.TOGGLE_VFO_MEMORY)
+        )
+
+        val updated = GenericPttPresetHelper.applyPresetToSlot(
+            existingSlots = existing,
+            slotIndex = 1,
+            preset = GenericPttPreset.HEADSET_HOOK_TOGGLE
+        )
+
+        assertEquals(4, updated.size)
+        assertEquals(79, updated[0].keyCode)
+        assertEquals("KEYCODE_HEADSETHOOK", updated[0].keyName)
+        assertEquals(CustomKeyAction.PTT_TOGGLE, updated[0].action)
+        assertNull(updated[1].keyCode)
+        assertNull(updated[1].keyName)
+        assertEquals(CustomKeyAction.TOGGLE_NR, updated[1].action)
+        assertEquals(24, updated[2].keyCode)
+        assertEquals(131, updated[3].keyCode)
+        assertEquals(CustomKeyAction.TOGGLE_VFO_MEMORY, updated[3].action)
+    }
+}
