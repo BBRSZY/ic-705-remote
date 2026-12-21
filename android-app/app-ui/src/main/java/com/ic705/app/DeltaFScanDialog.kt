@@ -251,7 +251,7 @@ object DeltaFScanDialog {
 
         // 蓝牙模式在寻峰专页下的提示（仅 PEAK_SENTINEL_ONLY 且不支持频谱时可见）
         val btScopeUnavailableText = TextView(activity).apply {
-            text = "当前为蓝牙 SPP 模式，仅 Wi-Fi 模式支持频谱寻峰与抓台哨兵"
+            text = "当前为蓝牙 SPP 模式，仅 Wi-Fi 模式支持频谱瀑布自动寻峰"
             setTextSize(TypedValue.COMPLEX_UNIT_PX, bodyTextPx)
             setTextColor(warnColor)
             setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
@@ -267,7 +267,7 @@ object DeltaFScanDialog {
         }
 
         val sentinelTitle = TextView(activity).apply {
-            text = "Wi-Fi 频谱寻峰与抓台哨兵"
+            text = "频谱瀑布自动寻峰"
             setTextSize(TypedValue.COMPLEX_UNIT_PX, bodyTextPx)
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(cyanColor)
@@ -287,7 +287,7 @@ object DeltaFScanDialog {
             layoutTransition = null
         }
         val sentinelToggleBtn = Button(activity).apply {
-            text = "开启哨兵"
+            text = "开启自动寻峰"
             setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
             minHeight = compactBtnH
             minimumHeight = compactBtnH
@@ -468,7 +468,7 @@ object DeltaFScanDialog {
             activity = activity,
             coordinator = coordinator,
             isLightTheme = isLightTheme,
-            title = if (mode == DialogMode.DF_SCAN_ONLY) "硬件 ∂F 周边快扫" else "Wi-Fi 频谱寻峰与抓台哨兵",
+            title = if (mode == DialogMode.DF_SCAN_ONLY) "硬件 ∂F 周边快扫" else "频谱瀑布自动寻峰",
             bodyView = bodyRoot
         )
         activeDialogRef = WeakReference(dialog)
@@ -584,7 +584,7 @@ object DeltaFScanDialog {
                     if (mode == DialogMode.PEAK_SENTINEL_ONLY && !s.capabilities.scope) View.VISIBLE else View.GONE
                 if (showSentinel) {
                     sentinelStatusText.text = "状态：${s.sentinelStatusText}（防爆盘：静噪关 4s 停录 / 单段上限 180s）"
-                    sentinelToggleBtn.text = if (s.sentinelEnabled) "停止哨兵" else "开启哨兵"
+                    sentinelToggleBtn.text = if (s.sentinelEnabled) "停止自动寻峰" else "开启自动寻峰"
                     IcomFullScreenPage.styleCyanActionButton(sentinelToggleBtn, s.sentinelEnabled, isLightTheme)
                     sentinelAutoJumpBtn.text = if (s.sentinelAutoJumpEnabled) "自动跳频：开" else "自动跳频：关"
                     IcomFullScreenPage.styleBlueSelectButton(sentinelAutoJumpBtn, s.sentinelAutoJumpEnabled, isLightTheme)

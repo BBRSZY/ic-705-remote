@@ -46,7 +46,7 @@ enum class CustomKeyAction(
     PEAK_JUMP_MAX("peak_jump_max", "跳至频谱最强峰"),
     PEAK_NEXT("peak_next", "切换下一频谱峰"),
     IGNORE_CURRENT_PEAK("ignore_current_peak", "忽略当前峰(60s)"),
-    TOGGLE_SENTINEL("toggle_sentinel", "启停抓台哨兵"),
+    TOGGLE_SENTINEL("toggle_sentinel", "启停自动寻峰"),
     TOGGLE_DF_SCAN("toggle_df_scan", "启停 ∂F 周边快扫");
 
     fun txAudioSlotIndexOrNull(): Int? = when (this) {

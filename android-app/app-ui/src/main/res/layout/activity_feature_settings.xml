@@ -522,7 +522,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:checked="true"
-                        android:text="快捷寻峰（哨兵 / 自动跳 / 最强 / 下一 / 忽略）"
+                        android:text="快捷寻峰（自动寻峰 / 自动跳 / 最强 / 下一 / 忽略）"
                         android:textColor="@color/ic705_text_primary"
                         android:textSize="@dimen/ic705_body_text_size" />
 

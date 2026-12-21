@@ -822,7 +822,7 @@ class RadioSessionCoordinator(
             forceClearVoiceTxSlot()
             deltaFScanEngine.setLinkConnected(false)
             if (!newTransport.capabilities.scope) {
-                stopSentinelInternal("切至蓝牙 SPP 自动停用哨兵")
+                stopSentinelInternal("切至蓝牙 SPP 自动停用自动寻峰")
             }
 
             when (newTransport) {
@@ -2652,7 +2652,7 @@ class RadioSessionCoordinator(
             cachedScopeModeBeforeAutoScrollF = s.scopeMode
         }
         setScopeModeInternal(ScopeMode.SCROLL_F, sendToRadio = true)
-        emitLog("[频谱] 寻峰/哨兵自动切至 SCROLL-F（已缓存原模式 ${cachedScopeModeBeforeAutoScrollF?.shortLabel}）")
+        emitLog("[频谱] 自动寻峰自动切至 SCROLL-F（已缓存原模式 ${cachedScopeModeBeforeAutoScrollF?.shortLabel}）")
     }
 
     private fun programPlanAEdge4Window(vfoHz: Long) {
@@ -3697,13 +3697,13 @@ class RadioSessionCoordinator(
         }
         val s = _uiState.value
         if (s.linkState != LinkState.READY || !s.capabilities.scope) {
-            val msg = if (!s.capabilities.scope) "蓝牙 SPP 不支持频谱，无法启动抓台哨兵" else "未连接电台，无法启动抓台哨兵"
-            emitLog("[哨兵] $msg")
+            val msg = if (!s.capabilities.scope) "蓝牙 SPP 不支持频谱，无法启动自动寻峰" else "未连接电台，无法启动自动寻峰"
+            emitLog("[自动寻峰] $msg")
             onLearnFeedback?.invoke(msg)
             return false
         }
         if (txController.isTransmitting) {
-            emitLog("[哨兵] 发射中禁止启动哨兵")
+            emitLog("[自动寻峰] 发射中禁止启动自动寻峰")
             return false
         }
         if (s.scannerState.status != ScannerStatus.IDLE) {
@@ -3728,7 +3728,7 @@ class RadioSessionCoordinator(
             sentinelStatusText = if (s.sentinelAutoJumpEnabled) "守听中（自动跳频开）" else "仅标峰/提示（自动跳频关）"
         )
         syncScopeSubscriptionIfNeeded()
-        emitLog("[哨兵] 已启动（自动跳频=${if (s.sentinelAutoJumpEnabled) "开" else "关"}，自动录音=${if (s.sentinelAutoRecordEnabled) "开" else "关"}）")
+        emitLog("[自动寻峰] 已启动（自动跳频=${if (s.sentinelAutoJumpEnabled) "开" else "关"}，自动录音=${if (s.sentinelAutoRecordEnabled) "开" else "关"}）")
         return true
     }
 
@@ -3758,7 +3758,7 @@ class RadioSessionCoordinator(
         )
         restoreCachedScopeModeIfNeeded(sendToRadio = true)
         syncScopeSubscriptionIfNeeded()
-        emitLog("[哨兵] 已停止：$reason")
+        emitLog("[自动寻峰] 已停止：$reason")
     }
 
     private fun handleSentinelSweep(sweep: ScopeSweep, now: Long) {
@@ -3807,7 +3807,7 @@ class RadioSessionCoordinator(
                             active.send(CivCommands.setFrequency(target, to = addr))
                         }
                     } catch (_: Throwable) {
-                        emitLog("[哨兵] 跳台指令发送失败")
+                        emitLog("[自动寻峰] 跳台指令发送失败")
                     } finally {
                         sentinelJumpInFlight.set(false)
                     }
@@ -3835,7 +3835,7 @@ class RadioSessionCoordinator(
                 if (!s.capabilities.audio || s.linkState != LinkState.READY) return
                 // 严禁打断正在进行的手动录音或回放
                 if (s.isQsoRecording || s.replayState != ReplayState.IDLE) {
-                    emitLog("[哨兵录音] 当前正在手动录音或回放，跳过自动起录")
+                    emitLog("[自动寻峰录音] 当前正在手动录音或回放，跳过自动起录")
                     return
                 }
                 val dir = qsoRecordingsDir ?: return
@@ -3845,7 +3845,7 @@ class RadioSessionCoordinator(
                 val target = File(dir, fileName)
                 if (engine.startQsoRecording(target)) {
                     sentinelAutoRecordingActive = true
-                    emitLog("[哨兵录音] 自动起录：$fileName")
+                    emitLog("[自动寻峰录音] 自动起录：$fileName")
                 }
             }
             SpectrumSentinelEngine.RecorderEvent.STOP_SILENT,
@@ -3862,7 +3862,7 @@ class RadioSessionCoordinator(
         val saved = audioEngine?.stopQsoRecording()
         refreshQsoRecordings()
         if (saved != null) {
-            emitLog("[哨兵录音] 自动停录($reasonLabel)：${saved.name}")
+            emitLog("[自动寻峰录音] 自动停录($reasonLabel)：${saved.name}")
         }
     }
 

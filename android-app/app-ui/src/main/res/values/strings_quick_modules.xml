@@ -16,15 +16,15 @@
     <string name="quick_scan_btn_fav_running">停止 SCAN</string>
     <string name="quick_scan_btn_settings">SET</string>
 
-    <!-- 频谱寻峰 #1 峰 / 哨兵 -->
+    <!-- 频谱寻峰 #1 峰 / 自动寻峰 -->
     <string name="quick_peak_title">PEAK #1</string>
-    <string name="quick_peak_badge_sentinel">哨兵中</string>
+    <string name="quick_peak_badge_sentinel">自动寻峰中</string>
     <string name="quick_peak_summary_idle">PEAK</string>
     <string name="quick_peak_bt_unsupported">仅 Wi-Fi 频谱可用</string>
     <string name="quick_peak_threshold_fmt">+%1$ddB</string>
     <string name="quick_peak_ignored_fmt">忽略 %1$d</string>
-    <string name="quick_peak_btn_sentinel">哨兵 OFF</string>
-    <string name="quick_peak_btn_sentinel_on">哨兵 ON</string>
+    <string name="quick_peak_btn_sentinel">自动寻峰 OFF</string>
+    <string name="quick_peak_btn_sentinel_on">自动寻峰 ON</string>
     <string name="quick_peak_btn_auto_jump_on">自动跳频 ON</string>
     <string name="quick_peak_btn_auto_jump_off">自动跳频 OFF</string>
     <string name="quick_peak_btn_max">最强峰</string>
