@@ -15,58 +15,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-import java.io.File
-import java.util.Properties
-
 /**
  * 对着真实 IC-705 的只读联调测试（不发射 PTT）：
  * 握手 → 读频率 → 保活 4 秒 → 再读频率 → 干净断开。
  *
- * 参数读取优先级：JVM 系统属性 (-Dreal.*) > 环境变量 (IC705_*) > local.properties (real.*) > 默认占位值。
- * 默认跳过；运行方式示例：
- *   gradle :core-transport:testDebugUnitTest \
- *     -Dreal.host=192.168.59.1 -Dreal.port=50001 -Dreal.user=ic705 -Dreal.password=<YOUR_PASSWORD>
+ * 默认跳过；运行方式：
+ *   gradle :core-transport:testDebugUnitTest -Dreal.host=192.0.2.10 -Dreal.port=50001 -Dreal.user=ic705 -Dreal.password=testpass
  */
 class RealRadioIntegrationTest {
 
-    private fun loadLocalProperties(): Properties {
-        val props = Properties()
-        val candidates = listOf(
-            File("local.properties"),
-            File("../local.properties"),
-            File("android-app/local.properties"),
-        )
-        val file = candidates.firstOrNull { it.isFile } ?: return props
-        file.inputStream().use { props.load(it) }
-        return props
-    }
-
-    private fun resolveConfig(
-        propKey: String,
-        envKey: String,
-        localProps: Properties,
-        defaultValue: String? = null,
-    ): String? {
-        return System.getProperty(propKey)?.takeIf { it.isNotBlank() }
-            ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
-            ?: localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
-            ?: defaultValue
-    }
-
     @Test
     fun connectsToRealRadioAndReadsFrequency() {
-        val localProps = loadLocalProperties()
-        val configuredHost = resolveConfig("real.host", "IC705_HOST", localProps, null)
-        assumeTrue("未配置 real.host / IC705_HOST，跳过真机联调测试", !configuredHost.isNullOrBlank())
+        val host = System.getProperty("real.host")
+        assumeTrue("未指定 -Dreal.host，跳过真机联调测试", !host.isNullOrBlank())
 
-        val host = configuredHost ?: "192.168.59.1"
-        val port = resolveConfig("real.port", "IC705_PORT", localProps, "50001")?.toIntOrNull() ?: 50001
-        val user = resolveConfig("real.user", "IC705_USER", localProps, "ic705") ?: "ic705"
-        val password = resolveConfig("real.password", "IC705_PASSWORD", localProps, "<YOUR_PASSWORD>")
-            ?: "<YOUR_PASSWORD>"
-        @Suppress("UNUSED_VARIABLE")
-        val btMac = resolveConfig("real.btMac", "IC705_BT_MAC", localProps, "00:11:22:33:44:55")
-            ?: "00:11:22:33:44:55"
+        val port = System.getProperty("real.port")?.toIntOrNull() ?: 50001
+        val user = System.getProperty("real.user") ?: "ic705"
+        val password = System.getProperty("real.password") ?: "testpass"
 
         runBlocking {
             val transport = WifiUdpTransport(NoopSocketBinder)

@@ -21,7 +21,9 @@ class LocalFileTxAudioSource(
     private val uriString: String,
     private val loopEnabled: Boolean,
     private val gainDbProvider: () -> Int,
-    private val onPlaybackEnded: (() -> Unit)? = null
+    private val onPlaybackEnded: (() -> Unit)? = null,
+    private val realtimePacing: Boolean = true,
+    private val stopAtEndOfStream: Boolean = false
 ) : AudioCaptureSource {
 
     private val processor = TxPcmProcessor()
@@ -66,8 +68,10 @@ class LocalFileTxAudioSource(
 
     override fun readFrame(buffer: ByteArray): Int {
         if (closed) return -1
-        paceNextFrame()
-        if (closed) return -1
+        if (realtimePacing) {
+            paceNextFrame()
+            if (closed) return -1
+        }
 
         var stallIterations = 0
         while (queuedBytes() < buffer.size && !reachedEnd && !closed) {
@@ -93,10 +97,13 @@ class LocalFileTxAudioSource(
             return buffer.size
         }
 
-        // 单次播放结束：输出静音帧并通知上层，保持发射通道不报采集错误直到松开 PTT
+        // 单次播放结束：若用于离线 WAV 渲染则立即返回 -1 结束循环；否则输出静音帧保持 Wi-Fi 通道不报错
         if (!notifiedEnded) {
             notifiedEnded = true
             onPlaybackEnded?.invoke()
+        }
+        if (stopAtEndOfStream) {
+            return -1
         }
         buffer.fill(0)
         return buffer.size

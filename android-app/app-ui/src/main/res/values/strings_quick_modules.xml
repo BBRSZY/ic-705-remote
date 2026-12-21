@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    主界面 4 个独立快捷模块（ui.quick）专属文案。
+    沿用工程惯例：界面文案统一用中文串资源，不使用 unicode-escapes。
+-->
+<resources>
+    <!-- ∂F 快扫 / 收藏扫频 -->
+    <string name="quick_scan_title">∂F 快扫与收藏扫频</string>
+    <string name="quick_scan_badge_idle">待机</string>
+    <string name="quick_scan_badge_running">运行中</string>
+    <string name="quick_scan_summary_idle">SCAN</string>
+    <string name="quick_scan_fav_count_fmt">收藏 %1$d CH</string>
+    <string name="quick_scan_btn_df">∂F SCAN</string>
+    <string name="quick_scan_btn_df_running">停止 ∂F</string>
+    <string name="quick_scan_btn_fav">收藏 SCAN</string>
+    <string name="quick_scan_btn_fav_running">停止 SCAN</string>
+    <string name="quick_scan_btn_settings">SET</string>
+
+    <!-- 频谱寻峰 #1 峰 / 哨兵 -->
+    <string name="quick_peak_title">PEAK #1</string>
+    <string name="quick_peak_badge_sentinel">哨兵中</string>
+    <string name="quick_peak_summary_idle">PEAK</string>
+    <string name="quick_peak_bt_unsupported">仅 Wi-Fi 频谱可用</string>
+    <string name="quick_peak_threshold_fmt">+%1$ddB</string>
+    <string name="quick_peak_ignored_fmt">忽略 %1$d</string>
+    <string name="quick_peak_btn_sentinel">哨兵 OFF</string>
+    <string name="quick_peak_btn_sentinel_on">哨兵 ON</string>
+    <string name="quick_peak_btn_auto_jump_on">自动跳频 ON</string>
+    <string name="quick_peak_btn_auto_jump_off">自动跳频 OFF</string>
+    <string name="quick_peak_btn_max">最强峰</string>
+    <string name="quick_peak_btn_next">下一峰</string>
+    <string name="quick_peak_btn_ignore">忽略60s</string>
+
+    <!-- 30s 回放 / 手动录音 -->
+    <string name="quick_replay_title">REC</string>
+    <string name="quick_replay_badge_idle">空闲</string>
+    <string name="quick_replay_badge_playing">回放中</string>
+    <string name="quick_replay_badge_recording">录音中</string>
+    <string name="quick_replay_unsupported">仅 Wi-Fi 语音可用</string>
+    <string name="quick_replay_summary_idle">REC</string>
+    <string name="quick_replay_saved_fmt">已存 %1$d 段</string>
+    <string name="quick_replay_btn_play">30s回放</string>
+    <string name="quick_replay_btn_play_stop">停止回放</string>
+    <string name="quick_replay_btn_record">REC</string>
+    <string name="quick_replay_btn_record_stop">停止 REC</string>
+    <string name="quick_replay_btn_list">列表</string>
+
+    <!-- T1–T6 语音槽位 -->
+    <string name="quick_voice_title">T1–T6</string>
+    <string name="quick_voice_loaded_prefix">已装填 </string>
+    <string name="quick_voice_loaded_fmt">%1$d/6</string>
+    <string name="quick_voice_bt_blocked">蓝牙模式不支持本地语音文件发射</string>
+    <string name="quick_voice_empty">--</string>
+    <string name="quick_voice_slot_empty">T%1$d --</string>
+    <string name="quick_voice_slot_bound">T%1$d:%2$s</string>
+</resources>

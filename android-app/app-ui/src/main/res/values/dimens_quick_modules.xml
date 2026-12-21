@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    主界面 4 个快捷模块专属尺寸。
+    640px 宽 × bodycam 1.4x 字体（≈1.43× 放大）下的等分按钮宽度预算：
+    (604 − 3×4) / 4 ≈ 148dp，11sp×1.4≈15.4sp 时「忽略60s」≈91dp，余量充足、单行不截断。
+-->
+<resources>
+    <dimen name="ic705_quick_title_text_size">@dimen/ic705_section_text_size</dimen>
+    <dimen name="ic705_quick_badge_text_size">@dimen/ic705_caption_text_size</dimen>
+    <dimen name="ic705_quick_summary_text_size">@dimen/ic705_caption_text_size</dimen>
+    <dimen name="ic705_quick_peak_summary_text_size">@dimen/ic705_body_text_size</dimen>
+    <dimen name="ic705_quick_hint_text_size">@dimen/ic705_caption_text_size</dimen>
+    <dimen name="ic705_quick_btn_text_size">@dimen/ic705_tile_text_size</dimen>
+    <dimen name="ic705_quick_btn_height">45dp</dimen>
+    <dimen name="ic705_quick_btn_sub_height">43dp</dimen>
+    <dimen name="ic705_quick_slot_height">45dp</dimen>
+    <dimen name="ic705_quick_icon_size">16dp</dimen>
+    <dimen name="ic705_quick_bar_width">4dp</dimen>
+    <dimen name="ic705_quick_track_height">3dp</dimen>
+</resources>

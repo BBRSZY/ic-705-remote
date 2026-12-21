@@ -1,41 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/featureSettingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ic705_background"
     android:orientation="vertical">
 
-    <!-- 顶部返回与标题栏 -->
+    <!-- 顶部：IC-705 原厂 MENU 标题栏 / 子页标题栏（纯色平铺 + 1dp 金属分割线，零阴影/动画） -->
     <LinearLayout
+        android:id="@+id/menuHeaderBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_header_bar"
+        android:background="@color/ic705_menu_header_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="6dp">
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
 
-        <Button
-            android:id="@+id/backButton"
-            style="@style/Ic705CompactButton"
-            android:layout_width="wrap_content"
+        <TextView
+            android:id="@+id/menuHeaderSideSpacer"
+            android:layout_width="48dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:text="@string/btn_back_main" />
+            android:text="" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:gravity="center"
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/menuHeaderTitleText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/feature_settings_title"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/icom_menu_title"
                 android:textColor="@color/ic705_text_primary"
                 android:textSize="@dimen/ic705_title_text_size"
                 android:textStyle="bold" />
@@ -44,166 +51,83 @@
                 android:id="@+id/featureLinkSummaryText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
                 android:text="未连接 | 链路未选择"
                 android:textColor="@color/ic705_text_secondary"
                 android:textSize="@dimen/ic705_caption_text_size" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/menuPageBadgeText"
+            android:layout_width="48dp"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:gravity="end|center_vertical"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="1/2"
+            android:textColor="@color/ic705_menu_icon_accent"
+            android:textSize="@dimen/ic705_caption_text_size"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <ScrollView
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/ic705_menu_tile_border_outer"
+        android:tag="metal_divider" />
+
+    <!-- 中部：纯黑底 MENU 磁贴网格层 + 4 个全屏默认展开子页容器（GONE/VISIBLE 无动画切换） -->
+    <FrameLayout
+        android:id="@+id/menuContentFrame"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:fillViewport="true">
+        android:background="@color/ic705_background">
 
+        <!-- A. MENU 主网格层（bodycam 2×3 一屏 6 格无需滚动；generic 3×3） -->
         <LinearLayout
+            android:id="@+id/menuGridLayer"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
+            android:background="@color/ic705_background"
             android:orientation="vertical"
-            android:padding="8dp">
+            android:padding="@dimen/ic705_menu_grid_padding">
 
-            <!-- 0. 收藏夹与自动扫频 / 语音回放与录音 / 天线 SWR 扫频入口 -->
             <LinearLayout
-                style="@style/Ic705CardControl"
+                android:id="@+id/menuGridContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <!-- B. 子页 1：主界面模块显示（默认全展开，含主题/核心模块/10键4滑块/4快捷模块） -->
+        <ScrollView
+            android:id="@+id/subpageMainModules"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:visibility="gone">
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/ic705_card_gap"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:padding="8dp">
 
                 <LinearLayout
+                    android:id="@+id/mainModulesCard"
+                    style="@style/Ic705CardControl"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:layout_height="wrap_content">
 
-                    <Button
-                        android:id="@+id/btnOpenFavorites"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="收藏夹与扫频" />
-
-                    <Button
-                        android:id="@+id/btnOpenVoiceReplay"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="语音回放与录音" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btnOpenSwrSweep"
-                    style="@style/Ic705CompactButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="便携天线 SWR 扫频驻波图" />
-            </LinearLayout>
-
-            <!-- 1. 主界面模块显示开关 -->
-            <LinearLayout
-                style="@style/Ic705CardControl"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/ic705_card_gap">
-
-                <TextView
-                    style="@style/Ic705SectionTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="主界面模块显示" />
-
-                <!-- 界面主题切换（深色 / 亮色） -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="界面主题风格"
-                        android:textColor="@color/ic705_text_primary"
-                        android:textSize="@dimen/ic705_body_text_size" />
-
-                    <Button
-                        android:id="@+id/themeDarkButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:text="深色" />
-
-                    <Button
-                        android:id="@+id/themeLightButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:text="亮色" />
-                </LinearLayout>
-
-                <CheckBox
-                    android:id="@+id/checkShowMeters"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:checked="false"
-                    android:text="多用表"
-                    android:textColor="@color/ic705_text_primary"
-                    android:textSize="@dimen/ic705_body_text_size" />
-
-                <!-- 多用表发射配置（默认收起，点击展开/收起） -->
-                <LinearLayout
-                    android:id="@+id/txMeterHeaderRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:background="@color/ic705_bar_sub"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="8dp"
-                    android:paddingBottom="6dp">
-
-                    <TextView
-                        android:id="@+id/txMeterToggleTitleText"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="多用表发射指标配置（点击展开）"
-                        android:textColor="@color/ic705_text_secondary"
-                        android:textSize="@dimen/ic705_caption_text_size" />
-
-                    <TextView
-                        android:id="@+id/txMeterToggleArrowText"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="▼"
-                        android:textColor="@color/ic705_accent"
-                        android:textSize="@dimen/ic705_body_text_size"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/txMeterConfigContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
+                    <!-- 界面主题切换（深色 / 亮色） -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -214,394 +138,436 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="发射多用表显示项"
-                            android:textColor="@color/ic705_text_secondary"
-                            android:textSize="@dimen/ic705_caption_text_size" />
+                            android:text="界面主题风格"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_body_text_size" />
 
                         <Button
-                            android:id="@+id/txMeterCount2Button"
+                            android:id="@+id/themeDarkButton"
                             style="@style/Ic705CompactButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="4dp"
                             android:paddingStart="10dp"
                             android:paddingEnd="10dp"
-                            android:text="2 项" />
+                            android:text="深色" />
 
                         <Button
-                            android:id="@+id/txMeterCount3Button"
+                            android:id="@+id/themeLightButton"
                             style="@style/Ic705CompactButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:paddingStart="10dp"
                             android:paddingEnd="10dp"
-                            android:text="3 项" />
+                            android:text="亮色" />
                     </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/ic705_row_gap"
-                        android:orientation="horizontal">
-
-                        <Button
-                            android:id="@+id/txMeterPoButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:layout_weight="1"
-                            android:text="PO"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
-
-                        <Button
-                            android:id="@+id/txMeterSwrButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:layout_weight="1"
-                            android:text="SWR"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
-
-                        <Button
-                            android:id="@+id/txMeterAlcButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:layout_weight="1"
-                            android:text="ALC"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
-
-                        <Button
-                            android:id="@+id/txMeterIdButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:layout_weight="1"
-                            android:text="ID"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
-
-                        <Button
-                            android:id="@+id/txMeterVdButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:layout_weight="1"
-                            android:text="VD"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
-
-                        <Button
-                            android:id="@+id/txMeterCmpButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="CMP"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
 
                     <CheckBox
-                        android:id="@+id/checkShowScope"
-                        android:layout_width="0dp"
+                        android:id="@+id/checkShowMeters"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:checked="true"
-                        android:text="实时频谱与瀑布图"
+                        android:layout_marginTop="6dp"
+                        android:checked="false"
+                        android:text="多用表"
                         android:textColor="@color/ic705_text_primary"
                         android:textSize="@dimen/ic705_body_text_size" />
 
+                    <!-- 多用表发射配置（默认展开，可点击收起） -->
                     <LinearLayout
-                        android:id="@+id/scopeFpsSpinnerBox"
-                        android:layout_width="wrap_content"
+                        android:id="@+id/txMeterHeaderRow"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_btn_icom_dark"
+                        android:layout_marginTop="2dp"
+                        android:background="@color/ic705_bar_sub"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:minHeight="@dimen/ic705_btn_compact_height"
                         android:orientation="horizontal"
-                        android:paddingStart="6dp"
-                        android:paddingEnd="6dp">
-
-                        <Spinner
-                            android:id="@+id/scopeFpsSpinner"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@null" />
+                        android:paddingStart="8dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="6dp">
 
                         <TextView
+                            android:id="@+id/txMeterToggleTitleText"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="多用表发射指标配置（点击收起）"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_caption_text_size" />
+
+                        <TextView
+                            android:id="@+id/txMeterToggleArrowText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="▼"
+                            android:text="▲"
                             android:textColor="@color/ic705_accent"
                             android:textSize="@dimen/ic705_body_text_size"
                             android:textStyle="bold" />
                     </LinearLayout>
-                </LinearLayout>
 
-                <CheckBox
-                    android:id="@+id/checkShowControls"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="功能与电平（PRE/NB/NR/ANF/COMP/ATT 与滑块）"
-                    android:textColor="@color/ic705_text_primary"
-                    android:textSize="@dimen/ic705_body_text_size" />
-
-                <!-- 功能与电平参数配置（默认收起，点击展开/收起） -->
-                <LinearLayout
-                    android:id="@+id/controlLevelHeaderRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:background="@color/ic705_bar_sub"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="8dp"
-                    android:paddingBottom="6dp">
-
-                    <TextView
-                        android:id="@+id/controlLevelToggleTitleText"
-                        android:layout_width="0dp"
+                    <LinearLayout
+                        android:id="@+id/txMeterConfigContainer"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="功能与电平参数配置（点击展开）"
-                        android:textColor="@color/ic705_text_secondary"
-                        android:textSize="@dimen/ic705_caption_text_size" />
+                        android:layout_marginTop="4dp"
+                        android:orientation="vertical"
+                        android:visibility="visible">
 
-                    <TextView
-                        android:id="@+id/controlLevelToggleArrowText"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="▼"
-                        android:textColor="@color/ic705_accent"
-                        android:textSize="@dimen/ic705_body_text_size"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                <LinearLayout
-                    android:id="@+id/controlLevelConfigContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="发射多用表显示项"
+                                android:textColor="@color/ic705_text_secondary"
+                                android:textSize="@dimen/ic705_caption_text_size" />
+
+                            <Button
+                                android:id="@+id/txMeterCount2Button"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="10dp"
+                                android:text="2 项" />
+
+                            <Button
+                                android:id="@+id/txMeterCount3Button"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="10dp"
+                                android:text="3 项" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/ic705_row_gap"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/txMeterPoButton"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="3dp"
+                                android:layout_weight="1"
+                                android:text="PO"
+                                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                                app:autoSizeMinTextSize="10sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform" />
+
+                            <Button
+                                android:id="@+id/txMeterSwrButton"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="3dp"
+                                android:layout_weight="1"
+                                android:text="SWR"
+                                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                                app:autoSizeMinTextSize="10sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform" />
+
+                            <Button
+                                android:id="@+id/txMeterAlcButton"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="3dp"
+                                android:layout_weight="1"
+                                android:text="ALC"
+                                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                                app:autoSizeMinTextSize="10sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform" />
+
+                            <Button
+                                android:id="@+id/txMeterIdButton"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="3dp"
+                                android:layout_weight="1"
+                                android:text="ID"
+                                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                                app:autoSizeMinTextSize="10sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform" />
+
+                            <Button
+                                android:id="@+id/txMeterVdButton"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="3dp"
+                                android:layout_weight="1"
+                                android:text="VD"
+                                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                                app:autoSizeMinTextSize="10sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform" />
+
+                            <Button
+                                android:id="@+id/txMeterCmpButton"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="CMP"
+                                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                                app:autoSizeMinTextSize="10sp"
+                                app:autoSizeStepGranularity="1sp"
+                                app:autoSizeTextType="uniform" />
+                        </LinearLayout>
+                    </LinearLayout>
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <TextView
+                        <CheckBox
+                            android:id="@+id/checkShowScope"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="电平显示项"
+                            android:checked="true"
+                            android:text="实时频谱与瀑布图"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textSize="@dimen/ic705_body_text_size" />
+
+                        <LinearLayout
+                            android:id="@+id/scopeFpsSpinnerBox"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_btn_icom_dark"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:minHeight="@dimen/ic705_btn_compact_height"
+                            android:orientation="horizontal"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp">
+
+                            <Spinner
+                                android:id="@+id/scopeFpsSpinner"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@null" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="▼"
+                                android:textColor="@color/ic705_accent"
+                                android:textSize="@dimen/ic705_body_text_size"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <CheckBox
+                        android:id="@+id/checkShowControls"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="功能与电平（功能按键与滑块）"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <!-- 功能与电平参数配置（默认展开，可点击收起） -->
+                    <LinearLayout
+                        android:id="@+id/controlLevelHeaderRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:background="@color/ic705_bar_sub"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="6dp">
+
+                        <TextView
+                            android:id="@+id/controlLevelToggleTitleText"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="功能与电平参数配置（点击收起）"
                             android:textColor="@color/ic705_text_secondary"
                             android:textSize="@dimen/ic705_caption_text_size" />
 
-                        <Button
-                            android:id="@+id/controlLevelCount1Button"
-                            style="@style/Ic705CompactButton"
+                        <TextView
+                            android:id="@+id/controlLevelToggleArrowText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
-                            android:text="1 项" />
-
-                        <Button
-                            android:id="@+id/controlLevelCount2Button"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
-                            android:text="2 项" />
-
-                        <Button
-                            android:id="@+id/controlLevelCount3Button"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
-                            android:text="3 项" />
-
-                        <Button
-                            android:id="@+id/controlLevelCount4Button"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
-                            android:text="4 项" />
+                            android:text="▲"
+                            android:textColor="@color/ic705_accent"
+                            android:textSize="@dimen/ic705_body_text_size"
+                            android:textStyle="bold" />
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/controlLevelConfigContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/ic705_row_gap"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="4dp"
+                        android:orientation="vertical"
+                        android:visibility="visible">
 
-                        <Button
-                            android:id="@+id/controlLevelAfButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
+                        <TextView
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:layout_weight="1"
-                            android:text="AF"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
+                            android:layout_marginTop="2dp"
+                            android:text="功能按键逐项显隐"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_caption_text_size" />
 
-                        <Button
-                            android:id="@+id/controlLevelRfButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:layout_weight="1"
-                            android:text="RF"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
+                            android:orientation="horizontal">
+                            <CheckBox android:id="@+id/checkCtrlPre" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="PRE" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlNb" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="NB" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlNr" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="NR" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                        </LinearLayout>
 
-                        <Button
-                            android:id="@+id/controlLevelSqlButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="3dp"
-                            android:layout_weight="1"
-                            android:text="SQL"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
+                            android:orientation="horizontal">
+                            <CheckBox android:id="@+id/checkCtrlAnf" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="ANF" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlComp" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="COMP" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlAtt" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="ATT" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                        </LinearLayout>
 
-                        <Button
-                            android:id="@+id/controlLevelPwrButton"
-                            style="@style/Ic705CompactButton"
-                            android:layout_width="0dp"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="PWR"
-                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
-                            app:autoSizeStepGranularity="1sp"
-                            app:autoSizeTextType="uniform" />
+                            android:orientation="horizontal">
+                            <CheckBox android:id="@+id/checkCtrlAgc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="AGC" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlVox" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="VOX" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlMoni" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="MONI" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlLock" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="LOCK" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="电平滑块逐项显隐"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_caption_text_size" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+                            <CheckBox android:id="@+id/checkCtrlAf" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="AF" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlRf" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="RF" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlSql" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="SQL" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                            <CheckBox android:id="@+id/checkCtrlPwr" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:checked="true" android:text="PWR" android:textColor="@color/ic705_text_primary" android:textSize="@dimen/ic705_caption_text_size" />
+                        </LinearLayout>
                     </LinearLayout>
+
+                    <CheckBox
+                        android:id="@+id/checkShowTouchPtt"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:checked="true"
+                        android:text="主界面 PTT 触摸发射"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <CheckBox
+                        android:id="@+id/checkMicPrewarm"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="false"
+                        android:text="极速 PTT"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <CheckBox
+                        android:id="@+id/checkShowQuickScan"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="快捷扫频（∂F / 收藏夹）"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <CheckBox
+                        android:id="@+id/checkShowQuickPeak"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:checked="true"
+                        android:text="快捷寻峰（哨兵 / 自动跳 / 最强 / 下一 / 忽略）"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <CheckBox
+                        android:id="@+id/checkShowQuickReplay"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:checked="true"
+                        android:text="快捷语音回放与录音"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <CheckBox
+                        android:id="@+id/checkShowQuickVoiceSlots"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:checked="true"
+                        android:text="快捷语音发射槽位（T1–T6）"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
                 </LinearLayout>
-
-                <CheckBox
-                    android:id="@+id/checkShowTouchPtt"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:checked="true"
-                    android:text="主界面 PTT 触摸发射"
-                    android:textColor="@color/ic705_text_primary"
-                    android:textSize="@dimen/ic705_body_text_size" />
-
-                <CheckBox
-                    android:id="@+id/checkMicPrewarm"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:checked="false"
-                    android:text="极速 PTT"
-                    android:textColor="@color/ic705_text_primary"
-                    android:textSize="@dimen/ic705_body_text_size" />
             </LinearLayout>
+        </ScrollView>
 
-            <!-- 2. 中继设置（默认折叠，点击展开） -->
+        <!-- C. 子页 2：中继设置（默认全展开） -->
+        <ScrollView
+            android:id="@+id/subpageRepeater"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:visibility="gone">
+
             <LinearLayout
-                android:id="@+id/repeaterModuleCard"
-                style="@style/Ic705CardControl"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/ic705_card_gap">
+                android:orientation="vertical"
+                android:padding="8dp">
 
                 <LinearLayout
-                    android:id="@+id/repeaterHeaderRow"
+                    android:id="@+id/repeaterModuleCard"
+                    style="@style/Ic705CardControl"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@color/ic705_bar_sub"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="8dp"
-                    android:paddingBottom="6dp">
-
-                    <TextView
-                        android:id="@+id/repeaterToggleTitleText"
-                        style="@style/Ic705SectionTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="中继设置" />
-
-                    <TextView
-                        android:id="@+id/repeaterToggleArrowText"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="▼"
-                        android:textColor="@color/ic705_accent"
-                        android:textSize="@dimen/ic705_body_text_size"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/repeaterContentContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
+                    android:layout_height="wrap_content">
 
                     <TextView
                         android:id="@+id/repeaterSummaryText"
@@ -611,256 +577,745 @@
                         android:textSize="@dimen/ic705_caption_text_size"
                         android:textStyle="bold" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/repeaterSimplexButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:text="直频" />
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
 
-                    <Button
-                        android:id="@+id/repeaterDupMinusButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
+                        <Button
+                            android:id="@+id/repeaterSimplexButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="直频" />
+
+                        <Button
+                            android:id="@+id/repeaterDupMinusButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="DUP-" />
+
+                        <Button
+                            android:id="@+id/repeaterDupPlusButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="DUP+" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:text="DUP-" />
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <Button
-                        android:id="@+id/repeaterDupPlusButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
+                        <Button
+                            android:id="@+id/repeaterOffsetVhfButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="0.600M"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/repeaterOffsetUhfButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="5.000M"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <EditText
+                            android:id="@+id/repeaterOffsetInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@color/ic705_bar_sub"
+                            android:hint="MHz"
+                            android:inputType="numberDecimal"
+                            android:minHeight="@dimen/ic705_btn_compact_height"
+                            android:padding="6dp"
+                            android:textColor="@color/ic705_text_primary"
+                            android:textColorHint="@color/ic705_text_muted"
+                            android:textSize="@dimen/ic705_caption_text_size" />
+
+                        <Button
+                            android:id="@+id/repeaterOffsetApplyButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:text="应用" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="DUP+" />
-                </LinearLayout>
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/ic705_row_gap"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                        <Button
+                            android:id="@+id/repeaterToneOffButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:text="OFF"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
 
-                    <Button
-                        android:id="@+id/repeaterOffsetVhfButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
+                        <Button
+                            android:id="@+id/repeaterToneTxButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:text="TONE"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/repeaterToneTsqlButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:text="TSQL"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/repeaterToneDtcsButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="DTCS"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:text="0.600M"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
 
-                    <Button
-                        android:id="@+id/repeaterOffsetUhfButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:text="5.000M"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
+                        <Button
+                            android:id="@+id/repeaterCtcssPickButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="CTCSS: 88.5"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
 
-                    <EditText
-                        android:id="@+id/repeaterOffsetInput"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:background="@color/ic705_bar_sub"
-                        android:hint="MHz"
-                        android:inputType="numberDecimal"
-                        android:minHeight="@dimen/ic705_btn_compact_height"
-                        android:padding="6dp"
-                        android:textColor="@color/ic705_text_primary"
-                        android:textColorHint="@color/ic705_text_muted"
-                        android:textSize="@dimen/ic705_caption_text_size" />
+                        <Button
+                            android:id="@+id/repeaterDtcsPickButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="DTCS: 023"
+                            app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
 
-                    <Button
-                        android:id="@+id/repeaterOffsetApplyButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:text="应用" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/ic705_row_gap"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/repeaterToneOffButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="1"
-                        android:text="OFF"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/repeaterToneTxButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="1"
-                        android:text="TONE"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/repeaterToneTsqlButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="1"
-                        android:text="TSQL"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/repeaterToneDtcsButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="DTCS"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/ic705_row_gap"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/repeaterCtcssPickButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:text="CTCSS: 88.5"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/repeaterDtcsPickButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="4dp"
-                        android:layout_weight="1"
-                        android:text="DTCS: 023"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/repeaterDtcsPolarityButton"
-                        style="@style/Ic705CompactButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:text="N/N" />
-                </LinearLayout>
+                        <Button
+                            android:id="@+id/repeaterDtcsPolarityButton"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:text="N/N" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
+        </ScrollView>
 
-            <!-- 3. 通用操作独立模块（generic 注入触屏 PTT/外接绑定/音频路由；bodycam 默认 GONE） -->
+        <!-- D. 子页 3：发射尾音与 MDC1200（默认全展开，仅 Wi-Fi 生效） -->
+        <ScrollView
+            android:id="@+id/subpageTxTail"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:visibility="gone">
+
             <LinearLayout
-                android:id="@+id/featureQuickActionsContainer"
-                style="@style/Ic705CardControl"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/ic705_card_gap"
                 android:orientation="vertical"
-                android:visibility="gone" />
+                android:padding="8dp">
 
-            <!-- 4. 全局物理按键与 Fn 组合键（默认折叠：上方通用主 PTT + 4 通道侧键；下方 bodycam 专属 Root/Fn 区块） -->
+                <LinearLayout
+                    android:id="@+id/txTailModuleCard"
+                    style="@style/Ic705CardControl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <CheckBox
+                        android:id="@+id/checkTxTailEnabled"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="启用发射尾音 / PTT-ID（仅 Wi-Fi）"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <CheckBox
+                        android:id="@+id/checkTxTailRxDecode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="启用接收端 MDC1200 / MDC600 实时解码"
+                        android:textColor="@color/ic705_text_primary"
+                        android:textSize="@dimen/ic705_body_text_size" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="尾音模式"
+                        android:textColor="@color/ic705_text_secondary"
+                        android:textSize="@dimen/ic705_caption_text_size" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/txTailModeMdcBtn"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="信令/MDC" />
+
+                        <Button
+                            android:id="@+id/txTailModeClassicBtn"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="经典尾音" />
+
+                        <Button
+                            android:id="@+id/txTailModeLocalBtn"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="本地音频" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="发送时机"
+                        android:textColor="@color/ic705_text_secondary"
+                        android:textSize="@dimen/ic705_caption_text_size" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/txTailTimingPostBtn"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="松手尾音" />
+
+                        <Button
+                            android:id="@+id/txTailTimingPreBtn"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="按下前导" />
+
+                        <Button
+                            android:id="@+id/txTailTimingBothBtn"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="双发" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/txTailMdcOptionsRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="信令制式（5 种模拟标准）"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_caption_text_size" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/txTailStdMdc1200Btn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:text="MDC1200" />
+
+                            <Button
+                                android:id="@+id/txTailStdMdc600Btn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:text="MDC600" />
+
+                            <Button
+                                android:id="@+id/txTailStdFleetSyncBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="FleetSync" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/txTailStdDtmfBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:text="DTMF ANI" />
+
+                            <Button
+                                android:id="@+id/txTailStdFiveToneBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="5-Tone ZVEI-1" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/txTailIdLabelText"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:text="ID(4Hex):"
+                                android:textColor="@color/ic705_text_secondary"
+                                android:textSize="@dimen/ic705_caption_text_size" />
+
+                            <EditText
+                                android:id="@+id/txTailMdcIdInput"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:fontFamily="monospace"
+                                android:hint="1234"
+                                android:inputType="textCapCharacters"
+                                android:maxLength="8"
+                                android:singleLine="true"
+                                android:text="1234"
+                                android:textColor="@color/ic705_text_primary"
+                                android:textSize="@dimen/ic705_body_text_size" />
+
+                            <Button
+                                android:id="@+id/txTailApplyTextBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="10dp"
+                                android:text="保存ID" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/txTailPretimeText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="前导延时 Pretime：40 ms"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_caption_text_size" />
+
+                        <SeekBar
+                            android:id="@+id/txTailPretimeSeekBar"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="25"
+                            android:progress="2" />
+
+                        <LinearLayout
+                            android:id="@+id/txTailPreambleContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/txTailPreambleText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:text="同步前导 Preamble：8 字节"
+                                android:textColor="@color/ic705_text_secondary"
+                                android:textSize="@dimen/ic705_caption_text_size" />
+
+                            <SeekBar
+                                android:id="@+id/txTailPreambleSeekBar"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:max="20"
+                                android:progress="4" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:text="发包模式:"
+                                android:textColor="@color/ic705_text_secondary"
+                                android:textSize="@dimen/ic705_caption_text_size" />
+
+                            <Button
+                                android:id="@+id/txTailPktSingleBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:text="单包" />
+
+                            <Button
+                                android:id="@+id/txTailPktDoubleBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="双连发" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/txTailPostHoldText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="尾音保持 Post-Hold：80 ms"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_caption_text_size" />
+
+                        <SeekBar
+                            android:id="@+id/txTailPostHoldSeekBar"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="8"
+                            android:progress="2" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/txTailClassicOptionsContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/txTailToneQuindarBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:text="Quindar" />
+
+                            <Button
+                                android:id="@+id/txTailToneRogerBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:text="双音Roger" />
+
+                            <Button
+                                android:id="@+id/txTailToneTripleRogerBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="三音Roger" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/txTailToneTalkPermitBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:text="许可音" />
+
+                            <Button
+                                android:id="@+id/txTailToneCwKBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:text="CW K" />
+
+                            <Button
+                                android:id="@+id/txTailToneCwBtn"
+                                style="@style/Ic705CompactButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="CW呼号" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/txTailCwOptionsContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:id="@+id/txTailCwCallsignRow"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:text="CW呼号:"
+                                    android:textColor="@color/ic705_text_secondary"
+                                    android:textSize="@dimen/ic705_caption_text_size" />
+
+                                <EditText
+                                    android:id="@+id/txTailCallsignInput"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:layout_weight="1"
+                                    android:fontFamily="monospace"
+                                    android:hint="N0CALL"
+                                    android:inputType="textCapCharacters"
+                                    android:maxLength="12"
+                                    android:singleLine="true"
+                                    android:text="73"
+                                    android:textColor="@color/ic705_text_primary"
+                                    android:textSize="@dimen/ic705_body_text_size" />
+
+                                <Button
+                                    android:id="@+id/txTailApplyCallsignBtn"
+                                    style="@style/Ic705CompactButton"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:paddingStart="10dp"
+                                    android:paddingEnd="10dp"
+                                    android:text="保存" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/txTailCwWpmText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:text="CW 语速：28 WPM"
+                                android:textColor="@color/ic705_text_secondary"
+                                android:textSize="@dimen/ic705_caption_text_size" />
+
+                            <SeekBar
+                                android:id="@+id/txTailCwWpmSeekBar"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:max="10"
+                                android:progress="6" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/txTailLocalOptionsRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/txTailLocalFileText"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="未选择本地短音频（≤3.0s）"
+                            android:textColor="@color/ic705_text_secondary"
+                            android:textSize="@dimen/ic705_caption_text_size" />
+
+                        <Button
+                            android:id="@+id/txTailPickLocalBtn"
+                            style="@style/Ic705CompactButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:text="选文件" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/txTailLevelText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="尾音电平：55%"
+                        android:textColor="@color/ic705_text_secondary"
+                        android:textSize="@dimen/ic705_caption_text_size" />
+
+                    <SeekBar
+                        android:id="@+id/txTailLevelSeekBar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="70"
+                        android:progress="35" />
+
+                    <Button
+                        android:id="@+id/txTailPreviewBtn"
+                        style="@style/Ic705CompactButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="本机试听尾音（仅空闲态可用）" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- E. 子页 4：实体按键与 Fn 组合键（默认全展开，含 generic 扩展槽与 bodycam Root/Fn） -->
+        <ScrollView
+            android:id="@+id/subpagePhysicalKeys"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:visibility="gone">
+
             <LinearLayout
-                android:id="@+id/physicalKeysModuleCard"
-                style="@style/Ic705CardControl"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:padding="8dp">
 
+                <!-- 通用操作独立模块（generic 注入触屏 PTT/外接绑定/音频路由；bodycam 默认 GONE） -->
                 <LinearLayout
-                    android:id="@+id/physicalKeysHeaderRow"
+                    android:id="@+id/featureQuickActionsContainer"
+                    style="@style/Ic705CardControl"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@color/ic705_bar_sub"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="8dp"
-                    android:paddingBottom="6dp">
-
-                    <TextView
-                        android:id="@+id/physicalKeysToggleTitleText"
-                        style="@style/Ic705SectionTitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="全局物理按键与 Fn 组合键" />
-
-                    <TextView
-                        android:id="@+id/physicalKeysToggleArrowText"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="▼"
-                        android:textColor="@color/ic705_accent"
-                        android:textSize="@dimen/ic705_body_text_size"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/physicalKeysContentContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="@dimen/ic705_card_gap"
                     android:orientation="vertical"
-                    android:visibility="gone">
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/physicalKeysModuleCard"
+                    style="@style/Ic705CardControl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
                     <!-- 上区：主实体 PTT 绑定/锁定 + 4 通道侧键（bodycam & generic 共用） -->
                     <TextView
@@ -1155,7 +1610,67 @@
                         android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
-        </LinearLayout>
-    </ScrollView>
+        </ScrollView>
+    </FrameLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/ic705_menu_tile_border_outer"
+        android:tag="metal_divider" />
+
+    <!-- 底部：复刻 IC-705 原厂底栏（居中圆形页码 1 2 + 右下角独立圆角 ↩ 返回键） -->
+    <FrameLayout
+        android:id="@+id/menuFooterBar"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/ic705_menu_footer_height"
+        android:background="@color/ic705_menu_footer_bg"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
+
+        <LinearLayout
+            android:id="@+id/menuPageDotsContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="horizontal" />
+
+        <TextView
+            android:id="@+id/menuSubpageFooterHintText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="MENU"
+            android:textColor="@color/ic705_text_muted"
+            android:textSize="@dimen/ic705_caption_text_size"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:id="@+id/backButton"
+            android:layout_width="@dimen/ic705_menu_back_btn_width"
+            android:layout_height="@dimen/ic705_menu_back_btn_height"
+            android:layout_gravity="end|center_vertical"
+            android:background="@drawable/bg_icom_menu_back_btn"
+            android:clickable="true"
+            android:contentDescription="@string/icom_menu_back_cd"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/menuBackIcon"
+                android:layout_width="@dimen/ic705_menu_back_icon_size"
+                android:layout_height="@dimen/ic705_menu_back_icon_size"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_icom_menu_back" />
+        </FrameLayout>
+    </FrameLayout>
 
 </LinearLayout>

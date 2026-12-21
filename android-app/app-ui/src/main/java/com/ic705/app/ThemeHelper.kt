@@ -45,28 +45,57 @@ object ThemeHelper {
             R.id.meterCard,
             R.id.scopeCard,
             R.id.controlsCard,
+            R.id.quickScanCard,
+            R.id.quickPeakCard,
+            R.id.quickReplayCard,
+            R.id.quickVoiceSlotsCard,
             R.id.pttBottomBar -> view.setBackgroundResource(R.color.ic705_light_display_bg)
-            R.id.connectionCard,
-            R.id.displayFeedbackPowerCard,
+            R.id.subpageWifiCard,
+            R.id.subpageBtCard,
+            R.id.subpageDisplayFeedbackCard,
+            R.id.subpageTxAudioCard,
+            R.id.subpageLogsCard,
             R.id.physicalKeysModuleCard,
             R.id.repeaterModuleCard,
-            R.id.txAudioBridgeModuleCard,
+            R.id.txTailModuleCard,
+            R.id.mainModulesCard,
             R.id.featureQuickActionsContainer -> view.setBackgroundResource(R.drawable.bg_light_control_panel)
+            R.id.menuHeaderBar,
+            R.id.settingsHeaderBar -> view.setBackgroundResource(R.drawable.bg_light_header_bar)
+            R.id.mainRootContainer,
+            R.id.fullPanel,
+            R.id.fullPanelContent,
+            R.id.featureSettingsRoot,
+            R.id.menuContentFrame,
+            R.id.menuGridLayer,
+            R.id.subpageMainModules,
+            R.id.subpageRepeater,
+            R.id.subpageTxTail,
+            R.id.subpagePhysicalKeys,
+            R.id.settingsRoot,
+            R.id.settingsContentFrame,
+            R.id.settingsMainLayer,
+            R.id.subpageWifi,
+            R.id.subpageBluetooth,
+            R.id.subpageDisplayFeedback,
+            R.id.subpageTxAudio,
+            R.id.subpageLogs -> view.setBackgroundResource(R.color.ic705_light_background)
+            R.id.settingsRowWifi,
+            R.id.settingsRowBt,
+            R.id.settingsRowDisplayFeedback,
+            R.id.settingsRowTxAudio,
+            R.id.settingsRowLogs -> view.setBackgroundResource(R.drawable.bg_light_icom_menu_tile)
+            R.id.menuFooterBar,
+            R.id.settingsFooterBar -> view.setBackgroundResource(R.color.ic705_light_bar_sub)
+            R.id.backButton -> if (view !is Button) view.setBackgroundResource(R.drawable.bg_light_icom_menu_back_btn)
             R.id.audioBar,
             R.id.hardwareBar,
-            R.id.wifiParamsHeaderRow,
-            R.id.btParamsHeaderRow,
-            R.id.displayFeedbackHeaderRow,
-            R.id.physicalKeysHeaderRow,
-            R.id.repeaterHeaderRow,
+            R.id.mdc1200StatusText,
             R.id.txMeterHeaderRow,
-            R.id.controlLevelHeaderRow,
-            R.id.txAudioBridgeHeaderRow,
-            R.id.logHeaderRow -> view.setBackgroundResource(R.color.ic705_light_bar_sub)
+            R.id.controlLevelHeaderRow -> view.setBackgroundResource(R.color.ic705_light_bar_sub)
             R.id.bluetoothSpinnerBox,
             R.id.scopeFpsSpinnerBox -> view.setBackgroundResource(R.drawable.bg_light_btn_normal)
             R.id.compactPanel -> view.setBackgroundResource(R.color.ic705_light_display_bg)
-            R.id.logBodyContainer -> view.setBackgroundResource(R.color.ic705_light_bar_sub)
             else -> {
                 val bg = view.background
                 if (bg != null) {
@@ -128,16 +157,28 @@ object ThemeHelper {
             button.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_text_primary))
             return
         }
+        if (button.id == R.id.connectWifiButton) {
+            button.setBackgroundResource(R.drawable.bg_light_set_btn_wifi)
+            button.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_text_primary))
+            return
+        }
+        if (button.id == R.id.connectBluetoothButton) {
+            button.setBackgroundResource(R.drawable.bg_light_set_btn_bt)
+            button.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_cyan_dark))
+            return
+        }
+        if (button.id == R.id.disconnectButton) {
+            button.setBackgroundResource(R.drawable.bg_light_set_btn_disconnect)
+            button.setTextColor(ContextCompat.getColor(context, R.color.ic705_danger))
+            return
+        }
         val cs = button.background?.constantState
         val blueCs = ContextCompat.getDrawable(context, R.drawable.bg_btn_icom_blue)?.constantState
         val tileActiveCs = ContextCompat.getDrawable(context, R.drawable.bg_tile_cyan_active)?.constantState
+        val lightTileActiveCs = ContextCompat.getDrawable(context, R.drawable.bg_light_tile_active)?.constantState
         val tileGlassCs = ContextCompat.getDrawable(context, R.drawable.bg_tile_glass)?.constantState
         when {
-            cs != null && cs == blueCs -> {
-                button.setBackgroundResource(R.drawable.bg_light_tile_active)
-                button.setTextColor(ContextCompat.getColor(context, R.color.ic705_text_primary))
-            }
-            cs != null && cs == tileActiveCs -> {
+            cs != null && (cs == blueCs || cs == tileActiveCs || cs == lightTileActiveCs) -> {
                 button.setBackgroundResource(R.drawable.bg_light_tile_active)
                 button.setTextColor(ContextCompat.getColor(context, R.color.ic705_text_primary))
             }
@@ -170,15 +211,35 @@ object ThemeHelper {
         ) {
             return
         }
+        when (tv.id) {
+            R.id.linkCapText,
+            R.id.featureLinkSummaryText,
+            R.id.settingsLinkSummaryText -> {
+                tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_text_primary))
+                return
+            }
+            R.id.menuSubpageFooterHintText,
+            R.id.authorSignatureText -> {
+                tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_text_secondary))
+                return
+            }
+            R.id.mdc1200StatusText,
+            R.id.expPerfText -> {
+                tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_cyan_dark))
+                return
+            }
+        }
         val color = tv.currentTextColor
         val darkPrimary = ContextCompat.getColor(context, R.color.ic705_text_primary)
         val darkSecondary = ContextCompat.getColor(context, R.color.ic705_text_secondary)
+        val darkMuted = ContextCompat.getColor(context, R.color.ic705_text_muted)
         val darkFreq = ContextCompat.getColor(context, R.color.ic705_freq)
         val darkCyan = ContextCompat.getColor(context, R.color.ic705_cyan_glow)
         val darkWarn = ContextCompat.getColor(context, R.color.ic705_warn)
         when (color) {
             darkPrimary, darkFreq -> tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_text_primary))
             darkSecondary -> tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_text_secondary))
+            darkMuted -> tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_text_muted))
             darkCyan -> tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_cyan_dark))
             darkWarn -> tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_warn))
         }

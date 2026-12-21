@@ -208,6 +208,7 @@ class WifiUdpTransport(
                     if (!firstAttempt.isCompleted) firstAttempt.complete(true)
                     monitorUntilLost()
                     if (!isActive || stopRequested) break
+                    // 先立刻切出 READY，绝不让 UI 停在假在线状态等待 socket 收尾
                     fsm.onLinkLost()
                     publishState()
                     log(TransportLog.Level.WARN, "链路失效，准备重连")
@@ -419,8 +420,12 @@ class WifiUdpTransport(
 
         val login = UdpProtocol.parseLoginResponse(loginReply) ?: return fail("登录响应格式非法")
         if (login.error != 0L) {
-            fail("登录被拒绝，错误码 ${login.error}（检查用户名/密码，或电台已被占用）")
-            throw FatalHandshakeException("登录被电台拒绝：error=${login.error}")
+            val isAuthRejected = (login.error == 0xFEFFFFFFL || login.error == 0xFFFFFFFFL)
+            if (isAuthRejected) {
+                fail("认证被拒绝，错误码 0x%X（检查用户名/密码）".format(login.error))
+                throw FatalHandshakeException("认证被拒绝：error=0x%X".format(login.error))
+            }
+            return fail("登录暂时失败，错误码 0x%X（电台可能正在释放旧会话，稍后自动重试）".format(login.error))
         }
         rigToken = login.rigToken
         log(TransportLog.Level.INFO, "④ 登录成功，rigToken=$rigToken")
@@ -464,8 +469,8 @@ class WifiUdpTransport(
         val parsed = UdpProtocol.parseConnInfo(rigConnReply)
         rigName = parsed?.rigName.orEmpty()
         if ((parsed?.busy ?: 1) != 0) {
-            fail("电台忙（busy=${parsed?.busy}），已有其它客户端占用")
-            throw FatalHandshakeException("电台忙，拒绝连接")
+            // 意外掉线后 IC-705 可能尚未释放旧会话：视为可重试瞬态占线，避免误入致命 FAILED 永久停止重连
+            return fail("电台忙（busy=${parsed?.busy}），旧会话可能尚未释放，将按退避重试")
         }
         if (unsolicitedConn != null) {
             // 真机路径：原样带回电台包的字节 32..63（GUID/MAC）并上报本地端口。
@@ -517,7 +522,9 @@ class WifiUdpTransport(
                 val payload = UdpProtocol.parseCiv(packet) ?: return@startReader
                 for (frame in reassembler.feed(payload.civ)) {
                     if (frame.from == CivFrame.ADDRESS_CONTROLLER) continue
-                    _heartbeats.tryEmit(clock())
+                    val now = clock()
+                    lastPingReplyAtMs = now
+                    _heartbeats.tryEmit(now)
                     _incoming.tryEmit(frame)
                 }
             }
@@ -598,6 +605,14 @@ class WifiUdpTransport(
         while (scope.isActive && !stopRequested) {
             delay(PING_INTERVAL_MS)
             val now = clock()
+            // 先检查活性超时：避免后续 sendRaw/网络阻塞拖住超时判断，导致死守 READY 假在线
+            if (now - lastPingReplyAtMs > HEARTBEAT_TIMEOUT_MS) {
+                log(
+                    TransportLog.Level.WARN,
+                    "心跳超时：${now - lastPingReplyAtMs}ms 没有 PING 回复或 CI-V 帧"
+                )
+                return
+            }
             val seq = pingSeq++ and 0xFFFF
             sendRaw(
                 controlSocket, cfg.host, cfg.controlPort,
@@ -625,13 +640,6 @@ class WifiUdpTransport(
                         )
                     )
                 )
-            }
-            if (now - lastPingReplyAtMs > HEARTBEAT_TIMEOUT_MS) {
-                log(
-                    TransportLog.Level.WARN,
-                    "心跳超时：${now - lastPingReplyAtMs}ms 没有 PING 回复"
-                )
-                return
             }
         }
     }
@@ -668,7 +676,9 @@ class WifiUdpTransport(
     private fun sendRaw(socket: DatagramSocket?, host: String, port: Int, bytes: ByteArray) {
         if (socket == null || socket.isClosed || port <= 0) return
         try {
-            socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName(host), port))
+            // 优先复用握手期缓存的 InetAddress，避免掉线瞬间 DNS 解析阻塞心跳看门狗或 teardown
+            val addr = rigAddress ?: InetAddress.getByName(host)
+            socket.send(DatagramPacket(bytes, bytes.size, addr, port))
         } catch (t: Throwable) {
             log(TransportLog.Level.WARN, "发送失败（$host:$port）：${t::class.simpleName}: ${t.message ?: ""}")
         }
@@ -870,7 +880,7 @@ class WifiUdpTransport(
     private companion object {
         const val READ_TIMEOUT_MS = 500L
         const val PING_INTERVAL_MS = 500L
-        const val HEARTBEAT_TIMEOUT_MS = 2_500L
+        const val HEARTBEAT_TIMEOUT_MS = 3_500L
         const val TOKEN_RENEWAL_INTERVAL_MS = 60_000L
         const val MAX_TX_HISTORY = 256
         const val MAX_AUDIO_HISTORY = 128

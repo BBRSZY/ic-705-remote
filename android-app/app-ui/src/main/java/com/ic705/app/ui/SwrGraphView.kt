@@ -3,6 +3,7 @@ package com.ic705.app.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
@@ -19,6 +20,9 @@ import java.util.Locale
  * - 3.0 / 2.0 / 1.5 细网格线 + 1.0 底轴与起/中/止三刻度短线；
  * - 高对比柱状图：< 2.0 亮蓝 #0068E8、>= 2.0 亮红 #D81C28；
  * - 最低驻波柱上方绘制亮绿倒三角 #2EE070，顶部青绿读数，底部精确显示 起始 | 中心 | 结束 频率。
+ * - 基准曲线叠加：基准用琥珀橙虚线 #F5A623 / #D97706，当前用青白实线 #38E8FF / #0284C7，
+ *   图表右上角绘制「基准 / 当前」图例；所有 Paint / Path / DashPathEffect 均在构造期预分配，
+ *   `onDraw()` 仅做 reset + 浮点计算，零对象分配、无动画、无阴影。
  */
 class SwrGraphView @JvmOverloads constructor(
     context: Context,
@@ -33,16 +37,44 @@ class SwrGraphView @JvmOverloads constructor(
     private var isLightTheme: Boolean = false
     private var linkReady: Boolean = true
 
+    private var baselineCurve: SwrBaselineCurve? = null
+    private var hasBaselineOverlay: Boolean = false
+
     private val density = resources.displayMetrics.density
     private val captionTextPx = resources.getDimension(R.dimen.ic705_caption_text_size)
 
+    // ---- 主题色常量（预解析，避免 onDraw 内重复解析字符串） ----
+    private val colorBgDark = Color.BLACK
+    private val colorBgLight = Color.WHITE
+    private val gridDark = Color.parseColor("#2E3236")
+    private val gridLight = Color.parseColor("#D5DCE6")
+    private val axisDark = Color.parseColor("#8A9096")
+    private val axisLight = Color.parseColor("#64748B")
+    private val scaleDark = Color.parseColor("#B0B6BC")
+    private val scaleLight = Color.parseColor("#334155")
+    private val footerDark = Color.parseColor("#C8CED4")
+    private val footerLight = Color.parseColor("#1E293B")
+    private val bestMarkerDark = Color.parseColor("#2EE070")
+    private val bestMarkerLight = Color.parseColor("#16A34A")
+    private val headerWarnLink = Color.parseColor("#E07818")
+    private val headerBusyDark = Color.parseColor("#FF5252")
+    private val headerBusyLight = Color.parseColor("#DC2626")
+    private val headerIdleDark = Color.parseColor("#40C4D8")
+    private val headerIdleLight = Color.parseColor("#0F766E")
+    private val barLow = Color.parseColor("#0068E8")
+    private val barHigh = Color.parseColor("#D81C28")
+    private val baselineDark = Color.parseColor("#F5A623")
+    private val baselineLight = Color.parseColor("#D97706")
+    private val currentDark = Color.parseColor("#38E8FF")
+    private val currentLight = Color.parseColor("#0284C7")
+
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2E3236")
+        color = gridDark
         strokeWidth = 1f * density
     }
 
     private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#8A9096")
+        color = axisDark
         strokeWidth = 1.3f * density
     }
 
@@ -51,26 +83,76 @@ class SwrGraphView @JvmOverloads constructor(
     }
 
     private val bestMarkerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2EE070")
+        color = bestMarkerDark
         style = Paint.Style.FILL
     }
 
     private val bestMarkerPath = Path()
 
     private val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#40C4D8")
+        color = headerIdleDark
         textSize = captionTextPx * 1.02f
         isFakeBoldText = true
     }
 
     private val scaleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#B0B6BC")
+        color = scaleDark
         textSize = captionTextPx * 0.90f
     }
 
     private val footerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#C8CED4")
+        color = footerDark
         textSize = captionTextPx * 0.92f
+    }
+
+    // ---- 双曲线叠加：全部对象构造期预分配 ----
+    private val baselinePath = Path()
+    private val currentPath = Path()
+
+    private val baselineDash30 = DashPathEffect(floatArrayOf(8f * density, 5f * density), 0f)
+
+    private val baselineLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = baselineDark
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        strokeCap = Paint.Cap.BUTT
+        strokeJoin = Paint.Join.ROUND
+        pathEffect = baselineDash30
+    }
+
+    private val currentLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = currentDark
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        pathEffect = null
+    }
+
+    private val legendTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = scaleDark
+        textSize = captionTextPx * 0.84f
+        textAlign = Paint.Align.LEFT
+    }
+
+    private val legendTextBaseline = "基准"
+    private val legendTextCurrent = "当前"
+
+    private val gridLevels = floatArrayOf(1.5f, 2.0f, 3.0f)
+
+    private val maxSwrAxis = 3.55f
+    private val minSwrAxis = 1.0f
+
+    /**
+     * 设置/清除基准曲线。仅在内容变化时刷新，`null` 或空曲线关闭叠加层。
+     */
+    fun setBaselineCurve(baseline: SwrBaselineCurve?) {
+        val next = if (baseline != null && baseline.points.isNotEmpty()) baseline else null
+        if (baselineCurve != next) {
+            baselineCurve = next
+            hasBaselineOverlay = next != null
+            invalidate()
+        }
     }
 
     fun setThemeAndLink(isLight: Boolean, ready: Boolean) {
@@ -108,17 +190,20 @@ class SwrGraphView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(if (isLightTheme) Color.WHITE else Color.BLACK)
+        canvas.drawColor(if (isLightTheme) colorBgLight else colorBgDark)
 
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        gridPaint.color = if (isLightTheme) Color.parseColor("#D5DCE6") else Color.parseColor("#2E3236")
-        axisPaint.color = if (isLightTheme) Color.parseColor("#64748B") else Color.parseColor("#8A9096")
-        scaleTextPaint.color = if (isLightTheme) Color.parseColor("#334155") else Color.parseColor("#B0B6BC")
-        footerTextPaint.color = if (isLightTheme) Color.parseColor("#1E293B") else Color.parseColor("#C8CED4")
-        bestMarkerPaint.color = if (isLightTheme) Color.parseColor("#16A34A") else Color.parseColor("#2EE070")
+        gridPaint.color = if (isLightTheme) gridLight else gridDark
+        axisPaint.color = if (isLightTheme) axisLight else axisDark
+        scaleTextPaint.color = if (isLightTheme) scaleLight else scaleDark
+        footerTextPaint.color = if (isLightTheme) footerLight else footerDark
+        bestMarkerPaint.color = if (isLightTheme) bestMarkerLight else bestMarkerDark
+        legendTextPaint.color = if (isLightTheme) scaleLight else scaleDark
+        baselineLinePaint.color = if (isLightTheme) baselineLight else baselineDark
+        currentLinePaint.color = if (isLightTheme) currentLight else currentDark
 
         val scaleLabelWidth = scaleTextPaint.measureText("3.0")
         val padLeft = (scaleLabelWidth + 14f * density).coerceAtLeast(38f * density)
@@ -137,26 +222,19 @@ class SwrGraphView @JvmOverloads constructor(
         val headerText = buildHeaderText()
         headerPaint.color = when {
             !linkReady && sweepState.status == SwrSweepStatus.IDLE && sweepState.points.isEmpty() ->
-                Color.parseColor("#E07818")
+                headerWarnLink
             sweepState.status == SwrSweepStatus.SWEEPING || sweepState.status == SwrSweepStatus.PREPARING ->
-                if (isLightTheme) Color.parseColor("#DC2626") else Color.parseColor("#FF5252")
-            isLightTheme -> Color.parseColor("#0F766E")
-            else -> Color.parseColor("#40C4D8")
+                if (isLightTheme) headerBusyLight else headerBusyDark
+            isLightTheme -> headerIdleLight
+            else -> headerIdleDark
         }
         canvas.drawText(headerText, 10f * density, 6f * density + captionTextPx, headerPaint)
 
         // 水平刻度线（1.0 / 1.5 / 2.0 / 3.0，纵轴映射 1.0..3.6，给 >3.0 高柱留出自然余量）
-        val maxSwrAxis = 3.55f
-        val minSwrAxis = 1.0f
-        fun swrToY(swr: Float): Float {
-            val clamped = swr.coerceIn(minSwrAxis, maxSwrAxis)
-            val norm = (clamped - minSwrAxis) / (maxSwrAxis - minSwrAxis)
-            return chartBottom - norm * chartH
-        }
+        val swrSpan = maxSwrAxis - minSwrAxis
 
-        val gridLevels = floatArrayOf(1.5f, 2.0f, 3.0f)
         for (lvl in gridLevels) {
-            val y = swrToY(lvl)
+            val y = chartBottom - ((lvl - minSwrAxis) / swrSpan) * chartH
             canvas.drawLine(chartLeft, y, chartRight, y, gridPaint)
             canvas.drawText(
                 String.format(Locale.US, "%.1f", lvl),
@@ -184,20 +262,16 @@ class SwrGraphView @JvmOverloads constructor(
         val slotW = chartW / totalSlots
         val barW = (slotW * 0.64f).coerceAtLeast(3.5f * density)
         val bestIdx = sweepState.bestPoint?.index
+        val minBarH = 4.5f * density
 
         for (pt: SwrPoint in sweepState.points) {
             if (pt.index !in 0 until totalSlots) continue
             val cx = chartLeft + (pt.index + 0.5f) * slotW
             val left = cx - barW / 2f
             val right = cx + barW / 2f
-            val minBarH = 4.5f * density
-            val top = swrToY(pt.swr).coerceAtMost(chartBottom - minBarH)
+            val top = swrBarTop(pt.swr, chartBottom, chartH, minBarH)
 
-            barPaint.color = if (pt.swr < 2.0f) {
-                Color.parseColor("#0068E8")
-            } else {
-                Color.parseColor("#D81C28")
-            }
+            barPaint.color = if (pt.swr < 2.0f) barLow else barHigh
             canvas.drawRect(left, top, right, chartBottom, barPaint)
 
             if (bestIdx == pt.index) {
@@ -231,8 +305,21 @@ class SwrGraphView @JvmOverloads constructor(
             val midHz = pts[pts.size / 2].frequencyHz
             val lastHz = pts.last().frequencyHz
             Triple(firstHz, midHz, lastHz)
+        } else if (hasBaselineOverlay) {
+            // 当前尚无频点时，用基准频点确定起止频率，确保横轴与基准曲线对齐
+            val bPts = baselineCurve?.points
+            if (bPts != null && bPts.isNotEmpty()) {
+                Triple(bPts.first().frequencyHz, bPts[bPts.size / 2].frequencyHz, bPts.last().frequencyHz)
+            } else {
+                Triple(startFreqHz, centerFreqHz, endFreqHz)
+            }
         } else {
             Triple(startFreqHz, centerFreqHz, endFreqHz)
+        }
+
+        // 双曲线叠加层：基准虚线 + 当前实线（绘制于柱状图之上，不遮挡底部频率标注）
+        if (hasBaselineOverlay) {
+            drawComparisonOverlay(canvas, chartLeft, chartRight, chartTop, chartBottom, chartH, dispStartHz, dispEndHz)
         }
 
         if (dispCenterHz > 0L) {
@@ -254,6 +341,129 @@ class SwrGraphView @JvmOverloads constructor(
             val endDrawX = (lastTickX + endHalfW).coerceAtMost(w - 6f * density)
             canvas.drawText(endStr, endDrawX, yFooter, footerTextPaint)
         }
+    }
+
+    /**
+     * 绘制基准虚线与当前实线（零分配：仅 reset 预分配 Path，无临时对象）。
+     * 横轴频率范围取 [freqStartHz, freqEndHz]（与底部标注一致），基准点按自身 frequencyHz 映射，
+     * 因此与当前频段重合时两曲线严格对齐。
+     */
+    private fun drawComparisonOverlay(
+        canvas: Canvas,
+        chartLeft: Float,
+        chartRight: Float,
+        chartTop: Float,
+        chartBottom: Float,
+        chartH: Float,
+        freqStartHz: Long,
+        freqEndHz: Long
+    ) {
+        val spanHz = (freqEndHz - freqStartHz).toFloat()
+        val chartW = chartRight - chartLeft
+        val usableStart: Long
+        val usableEnd: Long
+        val bPts = baselineCurve?.points ?: return
+        if (spanHz > 0f) {
+            usableStart = freqStartHz
+            usableEnd = freqEndHz
+        } else {
+            // 单点范围：以基准自身起止兜底，统一映射到图表中点
+            usableStart = bPts.first().frequencyHz
+            usableEnd = usableStart
+        }
+
+        // 基准虚线
+        baselinePath.reset()
+        var started = false
+        for (i in bPts.indices) {
+            val pt = bPts[i]
+            val x = freqToX(pt.frequencyHz, usableStart, usableEnd, chartLeft, chartW)
+            val y = swrToChartY(pt.swr, chartBottom, chartH, chartTop)
+            if (!started) {
+                baselinePath.moveTo(x, y)
+                started = true
+            } else {
+                baselinePath.lineTo(x, y)
+            }
+        }
+        if (started) canvas.drawPath(baselinePath, baselineLinePaint)
+
+        // 当前实线
+        val curPts = sweepState.points
+        if (curPts.isNotEmpty()) {
+            currentPath.reset()
+            started = false
+            for (i in curPts.indices) {
+                val pt = curPts[i]
+                val x = freqToX(pt.frequencyHz, usableStart, usableEnd, chartLeft, chartW)
+                val y = swrToChartY(pt.swr, chartBottom, chartH, chartTop)
+                if (!started) {
+                    currentPath.moveTo(x, y)
+                    started = true
+                } else {
+                    currentPath.lineTo(x, y)
+                }
+            }
+            if (started) canvas.drawPath(currentPath, currentLinePaint)
+        }
+
+        drawLegend(canvas, chartRight, chartTop)
+    }
+
+    /** 右上角简洁图例：「- - 基准」「—— 当前」。 */
+    private fun drawLegend(canvas: Canvas, chartRight: Float, chartTop: Float) {
+        val textH = legendTextPaint.textSize
+        val sampleW = 16f * density
+        val gap = 4f * density
+        val between = 10f * density
+        val baseW = legendTextPaint.measureText(legendTextBaseline)
+        val curW = legendTextPaint.measureText(legendTextCurrent)
+        val totalW = sampleW + gap + baseW + between + sampleW + gap + curW
+        val top = chartTop + 2f * density
+        val textY = top + textH
+        var x = (chartRight - totalW).coerceAtLeast(0f)
+        val midY = top + textH * 0.5f
+
+        // 基准虚线样例（两段短划，避免放大阵列）
+        x += dashSample(canvas, x, midY, sampleW, baselineLinePaint)
+        x += gap
+        canvas.drawText(legendTextBaseline, x, textY, legendTextPaint)
+        x += baseW + between
+
+        // 当前实线样例
+        x += dashSample(canvas, x, midY, sampleW, currentLinePaint)
+        x += gap
+        canvas.drawText(legendTextCurrent, x, textY, legendTextPaint)
+    }
+
+    /** 用两条短线段绘制图例样例，返回占用宽度。 */
+    private fun dashSample(canvas: Canvas, left: Float, y: Float, width: Float, paint: Paint): Float {
+        val seg = width * 0.38f
+        canvas.drawLine(left, y, left + seg, y, paint)
+        if (paint.pathEffect != null) {
+            canvas.drawLine(left + seg * 1.6f, y, left + width, y, paint)
+        } else {
+            canvas.drawLine(left + seg, y, left + width, y, paint)
+        }
+        return width
+    }
+
+    private fun freqToX(hz: Long, startHz: Long, endHz: Long, chartLeft: Float, chartW: Float): Float {
+        if (endHz <= startHz) return chartLeft + chartW * 0.5f
+        val norm = (hz - startHz).toFloat() / (endHz - startHz).toFloat()
+        return chartLeft + norm.coerceIn(0f, 1f) * chartW
+    }
+
+    private fun swrToChartY(swr: Float, chartBottom: Float, chartH: Float, chartTop: Float): Float {
+        val clamped = swr.coerceIn(minSwrAxis, maxSwrAxis)
+        val y = chartBottom - ((clamped - minSwrAxis) / (maxSwrAxis - minSwrAxis)) * chartH
+        return y.coerceIn(chartTop, chartBottom)
+    }
+
+    private fun swrBarTop(swr: Float, chartBottom: Float, chartH: Float, minBarH: Float): Float {
+        val clamped = swr.coerceIn(minSwrAxis, maxSwrAxis)
+        val y = chartBottom - ((clamped - minSwrAxis) / (maxSwrAxis - minSwrAxis)) * chartH
+        return y.coerceAtMost(chartBottom - minBarH)
     }
 
     private fun buildHeaderText(): String {

@@ -1,0 +1,384 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:parentTag="android.widget.LinearLayout">
+
+    <View
+        android:id="@+id/quickVoiceDivider"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:background="@color/ic705_divider_metal"
+        android:tag="metal_divider" />
+
+    <!-- 紧凑标题行：纯文字左 T1–T6，右 X/6（发射中 TX T1 · X/6） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:id="@+id/quickVoiceTitleText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="@string/quick_voice_title"
+            android:textColor="@color/ic705_text_primary"
+            android:textSize="@dimen/ic705_section_text_size"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/quickVoiceStatusHintText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:textColor="@color/ic705_tile_cyan"
+            android:textSize="@dimen/ic705_caption_text_size"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="TX T1 · " />
+
+        <TextView
+            android:id="@+id/quickVoiceLoadedCountText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:textColor="@color/ic705_text_secondary"
+            android:textSize="@dimen/ic705_caption_text_size"
+            tools:text="2/6" />
+    </LinearLayout>
+
+    <!-- 第 1 行：T1 / T2 / T3 大号记忆键（45dp 高） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/quickVoiceSlot1"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_slot_height"
+            android:layout_weight="1"
+            android:background="@drawable/bg_quick_slot_empty"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickVoiceSlotBar1"
+                android:layout_width="@dimen/ic705_quick_bar_width"
+                android:layout_height="match_parent"
+                android:background="@color/ic705_quick_slot_empty_bar" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotCode1"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="T1"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotName1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_voice_empty"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickVoiceSlot2"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_slot_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_quick_slot_empty"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickVoiceSlotBar2"
+                android:layout_width="@dimen/ic705_quick_bar_width"
+                android:layout_height="match_parent"
+                android:background="@color/ic705_quick_slot_empty_bar" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotCode2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="T2"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotName2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_voice_empty"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickVoiceSlot3"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_slot_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_quick_slot_empty"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickVoiceSlotBar3"
+                android:layout_width="@dimen/ic705_quick_bar_width"
+                android:layout_height="match_parent"
+                android:background="@color/ic705_quick_slot_empty_bar" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotCode3"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="T3"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotName3"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_voice_empty"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 第 2 行：T4 / T5 / T6 大号记忆键（45dp 高） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/quickVoiceSlot4"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_slot_height"
+            android:layout_weight="1"
+            android:background="@drawable/bg_quick_slot_empty"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickVoiceSlotBar4"
+                android:layout_width="@dimen/ic705_quick_bar_width"
+                android:layout_height="match_parent"
+                android:background="@color/ic705_quick_slot_empty_bar" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotCode4"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="T4"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotName4"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_voice_empty"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickVoiceSlot5"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_slot_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_quick_slot_empty"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickVoiceSlotBar5"
+                android:layout_width="@dimen/ic705_quick_bar_width"
+                android:layout_height="match_parent"
+                android:background="@color/ic705_quick_slot_empty_bar" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotCode5"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="T5"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotName5"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_voice_empty"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickVoiceSlot6"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_slot_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_quick_slot_empty"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickVoiceSlotBar6"
+                android:layout_width="@dimen/ic705_quick_bar_width"
+                android:layout_height="match_parent"
+                android:background="@color/ic705_quick_slot_empty_bar" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotCode6"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="T6"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/quickVoiceSlotName6"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_voice_empty"
+                android:textColor="@color/ic705_text_muted"
+                android:textSize="@dimen/ic705_quick_btn_text_size" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 蓝牙 SPP 模式不支持本地语音文件发射提示（默认 GONE） -->
+    <TextView
+        android:id="@+id/quickVoiceBtBlockedText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:singleLine="true"
+        android:text="@string/quick_voice_bt_blocked"
+        android:textColor="@color/ic705_warn"
+        android:textSize="@dimen/ic705_caption_text_size"
+        android:visibility="gone"
+        tools:visibility="visible" />
+</merge>

@@ -44,5 +44,24 @@
     <dimen name="ic705_ptt_text_size">24sp</dimen>
     <dimen name="ic705_dialog_btn_text_size">15sp</dimen>
 
+    <!-- IC-705 MENU 磁贴与底栏尺寸（bodycam 640×960 适配 1.4x 清晰防裁切） -->
+    <dimen name="ic705_menu_tile_icon_h_margin">4dp</dimen>
+    <dimen name="ic705_menu_tile_title_size">19sp</dimen>
+    <dimen name="ic705_menu_tile_code_size">13sp</dimen>
+    <dimen name="ic705_menu_tile_badge_size">11sp</dimen>
+    <dimen name="ic705_menu_grid_padding">10dp</dimen>
+    <dimen name="ic705_menu_grid_gap">8dp</dimen>
+    <dimen name="ic705_menu_page_dot_size">52dp</dimen>
+    <dimen name="ic705_menu_page_dot_gap">16dp</dimen>
+    <dimen name="ic705_menu_page_dot_text_size">22sp</dimen>
+    <dimen name="ic705_menu_back_btn_width">100dp</dimen>
+    <dimen name="ic705_menu_back_btn_height">52dp</dimen>
+    <dimen name="ic705_menu_back_icon_size">32dp</dimen>
+    <dimen name="ic705_menu_footer_height">68dp</dimen>
+
+    <!-- IC-705 SET 连接设置主列表与三联直连栏尺寸（bodycam 640×960 适配 1.4x） -->
+    <dimen name="ic705_set_quick_connect_height">52dp</dimen>
+    <dimen name="ic705_set_row_min_height">58dp</dimen>
+
     <item name="ic705_meter_text_scale" format="float" type="dimen">1.4</item>
 </resources>

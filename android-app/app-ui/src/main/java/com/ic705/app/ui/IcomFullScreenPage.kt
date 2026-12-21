@@ -16,6 +16,8 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -88,8 +90,11 @@ object IcomFullScreenPage {
         val res = activity.resources
         val density = res.displayMetrics.density
         val titleTextPx = res.getDimension(R.dimen.ic705_title_text_size)
-        val btnTextPx = res.getDimension(R.dimen.ic705_btn_text_size)
-        val closeBtnHeight = res.getDimensionPixelSize(R.dimen.ic705_btn_compact_height)
+        val footerHeightPx = res.getDimensionPixelSize(R.dimen.ic705_menu_footer_height)
+        val backBtnWidthPx = res.getDimensionPixelSize(R.dimen.ic705_menu_back_btn_width)
+        val backBtnHeightPx = res.getDimensionPixelSize(R.dimen.ic705_menu_back_btn_height)
+        val backIconSizePx = res.getDimensionPixelSize(R.dimen.ic705_menu_back_icon_size)
+        val dividerHeightPx = density.toInt().coerceAtLeast(1)
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -99,24 +104,25 @@ object IcomFullScreenPage {
             layoutTransition = null
         }
 
-        // 统一 #383C40 暗灰通栏标题条：左侧纯白大字标题，右侧暗金属斜角「关闭」按钮
+        // 顶部居中标题栏（与功能菜单 / 连接设置 100% 统一，无右上角旧式关闭按钮）
         val headerBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
             setBackgroundResource(
-                if (isLightTheme) R.drawable.bg_light_header_bar else R.drawable.bg_header_bar
+                if (isLightTheme) R.drawable.bg_light_header_bar else R.color.ic705_menu_header_bg
             )
             setPadding(
                 (12 * density).toInt(),
-                (7 * density).toInt(),
                 (10 * density).toInt(),
-                (7 * density).toInt()
+                (12 * density).toInt(),
+                (10 * density).toInt()
             )
             layoutTransition = null
         }
 
         val titleView = TextView(activity).apply {
             text = title
+            gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_PX, titleTextPx)
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(
@@ -126,37 +132,73 @@ object IcomFullScreenPage {
                 )
             )
             maxLines = 1
+            isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false
         }
 
-        val closeButton = Button(activity).apply {
-            text = "关闭"
-            minHeight = closeBtnHeight
-            minimumHeight = closeBtnHeight
-            minWidth = (66 * density).toInt()
-            minimumWidth = (66 * density).toInt()
-            gravity = Gravity.CENTER
-            maxLines = 1
-            includeFontPadding = false
-            setPadding((14 * density).toInt(), 0, (14 * density).toInt(), 0)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
-            setTypeface(typeface, Typeface.BOLD)
-            styleDarkMetalButton(this, isLightTheme)
+        headerBar.addView(
+            titleView,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val topDivider = View(activity).apply {
+            setBackgroundResource(
+                if (isLightTheme) R.color.ic705_light_card_border else R.color.ic705_menu_tile_border_outer
+            )
+        }
+
+        val bottomDivider = View(activity).apply {
+            setBackgroundResource(
+                if (isLightTheme) R.color.ic705_light_card_border else R.color.ic705_menu_tile_border_outer
+            )
+        }
+
+        // 统一底栏（100% 对齐功能菜单 / 连接设置：bodycam 68dp / generic 66dp + 右下角大号 ↩ 返回键）
+        val footerBar = FrameLayout(activity).apply {
+            setBackgroundResource(
+                if (isLightTheme) R.color.ic705_light_bar_sub else R.color.ic705_menu_footer_bg
+            )
+            setPadding(
+                (12 * density).toInt(),
+                (8 * density).toInt(),
+                (12 * density).toInt(),
+                (8 * density).toInt()
+            )
+            layoutTransition = null
+        }
+
+        val backButton = FrameLayout(activity).apply {
+            setBackgroundResource(
+                if (isLightTheme) R.drawable.bg_light_icom_menu_back_btn else R.drawable.bg_icom_menu_back_btn
+            )
+            isClickable = true
+            isFocusable = true
+            contentDescription = activity.getString(R.string.icom_menu_back_cd)
             setOnClickListener { dialog.dismiss() }
         }
 
-        headerBar.addView(
-            titleView,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = (8 * density).toInt()
+        val backIcon = ImageView(activity).apply {
+            setImageResource(R.drawable.ic_icom_menu_back)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = null
+            if (isLightTheme) {
+                setColorFilter(ContextCompat.getColor(activity, R.color.ic705_light_text_primary))
             }
+        }
+        backButton.addView(
+            backIcon,
+            FrameLayout.LayoutParams(backIconSizePx, backIconSizePx, Gravity.CENTER)
         )
-        headerBar.addView(
-            closeButton,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                closeBtnHeight
+        footerBar.addView(
+            backButton,
+            FrameLayout.LayoutParams(
+                backBtnWidthPx,
+                backBtnHeightPx,
+                Gravity.END or Gravity.CENTER_VERTICAL
             )
         )
 
@@ -168,11 +210,26 @@ object IcomFullScreenPage {
             )
         )
         root.addView(
+            topDivider,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dividerHeightPx)
+        )
+        root.addView(
             bodyView,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
                 1f
+            )
+        )
+        root.addView(
+            bottomDivider,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dividerHeightPx)
+        )
+        root.addView(
+            footerBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                footerHeightPx
             )
         )
 

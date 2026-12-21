@@ -28,6 +28,11 @@ object EditionProfileProvider {
 internal object BodycamEditionProfile : AppEditionProfile {
     override val editionId: String = "bodycam"
     override val displayName: String = "执法仪版"
+    override val supportsBluetoothVoice: Boolean = true
+    // 蓝牙 HFP 本地音频槽位注入（AudioTrack + tinymix）已实现但暂未完成真机放行，先保持关闭门禁
+    override val supportsBluetoothLocalFileTx: Boolean = false
+    override val menuGridColumns: Int = 2
+    override val menuGridRows: Int = 3
 
     private val profileScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -45,6 +50,9 @@ internal object BodycamEditionProfile : AppEditionProfile {
 
     @Volatile
     private var hfpController: BodycamBluetoothHfpController? = null
+
+    @Volatile
+    private var btLocalTxInjector: BodycamBluetoothLocalTxInjector? = null
 
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -104,9 +112,24 @@ internal object BodycamEditionProfile : AppEditionProfile {
             initialAutoSyncDataOffMod = prefs.loadAutoSyncDataOffMod()
         ).also { hfpController = it }
         hfpCtrl.start(appContext)
+
+        val injector = btLocalTxInjector ?: BodycamBluetoothLocalTxInjector(
+            appContext = appContext.applicationContext,
+            coordinator = coordinator,
+            scope = scope,
+            shell = shell
+        ).also { btLocalTxInjector = it }
+        coordinator.onStartBluetoothLocalFileTx = { uri, gainDb, onPreparedToTransmit, onCompleted ->
+            injector.start(uri, gainDb, onPreparedToTransmit, onCompleted)
+        }
+        coordinator.onStopBluetoothLocalFileTx = {
+            injector.stop()
+        }
     }
 
     override fun onSessionHostShutdown() {
+        btLocalTxInjector?.stop()
+        btLocalTxInjector = null
         hfpController?.shutdown()
         hfpController = null
         globalKeyController?.stopReaders()

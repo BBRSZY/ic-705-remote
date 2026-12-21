@@ -43,15 +43,16 @@
     <!-- 亮色主题 Color Tokens（延续 ICOM 仪器语义色，提升日光户外可读性） -->
     <color name="ic705_light_background">#FFF2F4F8</color>
     <color name="ic705_light_display_bg">#FFFFFFFF</color>
-    <color name="ic705_light_header_bg">#FFDCE3ED</color>
-    <color name="ic705_light_header_end">#FFCBD5E1</color>
+    <color name="ic705_light_header_bg">#FFF1F5F9</color>
+    <color name="ic705_light_header_end">#FFE2E8F0</color>
     <color name="ic705_light_card">#FFFFFFFF</color>
     <color name="ic705_light_bar_sub">#FFE5E9F0</color>
     <color name="ic705_light_card_border">#FFC5CDD8</color>
     <color name="ic705_light_freq">#FF0D1B2A</color>
     <color name="ic705_light_text_primary">#FF0F172A</color>
-    <color name="ic705_light_text_secondary">#FF334155</color>
-    <color name="ic705_light_text_muted">#FF64748B</color>
+    <color name="ic705_light_text_secondary">#FF1E293B</color>
+    <color name="ic705_light_text_muted">#FF475569</color>
+    <color name="ic705_light_connected_green">#FF0D7A3A</color>
     <color name="ic705_light_btn_top">#FFF8FAFC</color>
     <color name="ic705_light_btn_bot">#FFE2E8F0</color>
     <color name="ic705_light_btn_border">#FF94A3B8</color>
@@ -59,4 +60,49 @@
     <color name="ic705_light_rx_badge_bg">#FFE0F2FE</color>
     <color name="ic705_light_tx_badge_bg">#FFFEE2E2</color>
     <color name="ic705_icon_bg">#FF0A0D12</color>
+
+    <!-- IC-705 原厂 MENU/SET 磁贴与底栏 Color Tokens（中性炭灰色系，与主界面色温完全统一，兼容 API 25） -->
+    <color name="ic705_menu_tile_bg">#FF181A1C</color>
+    <color name="ic705_menu_tile_bg_pressed">#FF262A2E</color>
+    <color name="ic705_menu_tile_border_outer">#FF4A4E54</color>
+    <color name="ic705_menu_tile_border_inner">#FF2C3034</color>
+    <color name="ic705_menu_tile_border_active">#FF30C8C8</color>
+    <color name="ic705_menu_tile_slot_empty_bg">#FF0C0E10</color>
+    <color name="ic705_menu_tile_slot_empty_border">#FF222529</color>
+    <color name="ic705_menu_page_dot_active_bg">#FFFFFFFF</color>
+    <color name="ic705_menu_page_dot_active_text">#FF000000</color>
+    <color name="ic705_menu_page_dot_inactive_bg">#FF242629</color>
+    <color name="ic705_menu_page_dot_inactive_border">#FF4A4E54</color>
+    <color name="ic705_menu_page_dot_inactive_text">#FF9EA2A6</color>
+    <color name="ic705_menu_back_bg">#FF222529</color>
+    <color name="ic705_menu_back_bg_pressed">#FF303438</color>
+    <color name="ic705_menu_back_border">#FF4A4E54</color>
+    <color name="ic705_menu_icon_tint">#FFE8EEF7</color>
+    <color name="ic705_menu_icon_accent">#FF40C4D8</color>
+    <color name="ic705_menu_icon_warn">#FFE8A030</color>
+    <color name="ic705_menu_header_bg">#FF202225</color>
+    <color name="ic705_menu_footer_bg">#FF121417</color>
+    <color name="ic705_menu_light_tile_bg">#FFFFFFFF</color>
+    <color name="ic705_menu_light_tile_bg_pressed">#FFDCEBFC</color>
+    <color name="ic705_menu_light_tile_border_outer">#FF94A3B8</color>
+    <color name="ic705_menu_light_tile_border_inner">#FFE2E8F0</color>
+    <color name="ic705_menu_light_page_dot_active_bg">#FF0F172A</color>
+    <color name="ic705_menu_light_page_dot_active_text">#FFFFFFFF</color>
+    <color name="ic705_menu_light_page_dot_inactive_bg">#FFE2E8F0</color>
+    <color name="ic705_menu_light_page_dot_inactive_text">#FF475569</color>
+
+    <!-- IC-705 快捷子仪表条 Color Tokens（中性炭灰 + ICOM 仪器青色系，全资源引用） -->
+    <color name="ic705_quick_lcd_bg">#FF080A0C</color>
+    <color name="ic705_quick_lcd_border">#FF2C3034</color>
+    <color name="ic705_quick_track_bg">#FF1E2124</color>
+    <color name="ic705_quick_slot_empty_bg">#FF0C0E10</color>
+    <color name="ic705_quick_slot_empty_border">#FF222529</color>
+    <color name="ic705_quick_slot_empty_bar">#FF3E4246</color>
+
+    <color name="ic705_light_quick_lcd_bg">#FFEBF0F6</color>
+    <color name="ic705_light_quick_lcd_border">#FFB8C4D4</color>
+    <color name="ic705_light_quick_track_bg">#FFD1DBE8</color>
+    <color name="ic705_light_quick_slot_empty_bg">#FFE8EDF4</color>
+    <color name="ic705_light_quick_slot_empty_border">#FFC5CFD9</color>
+    <color name="ic705_light_quick_slot_empty_bar">#FF94A3B8</color>
 </resources>

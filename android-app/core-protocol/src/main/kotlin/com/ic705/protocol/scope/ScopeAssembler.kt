@@ -5,15 +5,18 @@ import com.ic705.protocol.civ.Frequency
 import com.ic705.protocol.civ.Bcd
 
 /**
- * 频谱显示模式：Center（中心固定，跨度对称）与 Fixed（左右边缘固定）。
+ * 频谱显示模式：Center（00）、Fixed（01）、Scroll-C（02）、Scroll-F（03）。
  *
- * IC-705 的 0x27 0x00 里 mode 字节还能是 02/03（Scroll Center/Fixed），但本项目
- * 规格只要求 Center/Fixed 两种，且 Scroll 模式在 CI-V 文档里是给老机型用的；
- * 这里只保留能正确换算横轴的两种，遇到 02/03 按坏帧丢弃——不猜测语义。
+ * 依据 `docs/IC-705_CI-V_指令字典.json`（3.41）：
+ * - 00 (Center)：start 为中心频率，end 为半带宽；
+ * - 01 (Fixed) / 02 (Scroll-C) / 03 (Scroll-F)：start 为下限频率，end 为上限频率；
+ *   当跨度跨过 0 Hz 时，start 第 5 字节高半字节可能为 0xF（负频），需用 [Frequency.decodeSigned] 安全处理。
  */
-enum class ScopeMode(val wire: Int) {
-    CENTER(0x00),
-    FIXED(0x01);
+enum class ScopeMode(val wire: Int, val shortLabel: String) {
+    CENTER(0x00, "CTR"),
+    FIXED(0x01, "FIX"),
+    SCROLL_C(0x02, "SCR-C"),
+    SCROLL_F(0x03, "SCR-F");
 
     companion object {
         fun fromWire(value: Int): ScopeMode? = entries.firstOrNull { it.wire == value }
@@ -118,7 +121,7 @@ class ScopeAssembler(private val expectedPoints: Int = ScopeSweep.IC705_POINTS) 
         val seq = Bcd.decodeByte(payload[1])
         val max = Bcd.decodeByte(payload[2])
         val mode = ScopeMode.fromWire(Bcd.decodeByte(payload[3]) ?: -1)
-        val start = Frequency.decode(payload, 4, 5)
+        val start = Frequency.decodeSigned(payload, 4, 5)
         val end = Frequency.decode(payload, 9, 5)
         val outOfRange = (payload[14].toInt() and 0xFF) == 0x01
         val waveform = payload.copyOfRange(15, payload.size)
@@ -185,27 +188,31 @@ class ScopeAssembler(private val expectedPoints: Int = ScopeSweep.IC705_POINTS) 
     /**
      * 频率字段的几何自检：
      *  - Center：字段一是中心频率、字段二是半跨度，中心必须大于半跨度；
-     *  - Fixed：字段一 < 字段二 且都为正。
+     *  - Fixed / Scroll-C / Scroll-F：字段二 > 字段一 且字段二为正（允许字段一为 0xF 负频下限）。
      */
     private fun isPlausibleGeometry(mode: ScopeMode, start: Long, end: Long): Boolean = when (mode) {
         ScopeMode.CENTER -> end > 0 && start > end
-        ScopeMode.FIXED -> start > 0 && end > start
+        ScopeMode.FIXED, ScopeMode.SCROLL_C, ScopeMode.SCROLL_F -> end > 0 && end > start
     }
 
     private fun buildSweep(m: Meta, amplitudes: ByteArray): ScopeSweep {
         val (low, high, center) = when (m.mode) {
             // Center：start 字段是中心频率，end 字段是带宽，跨度 = 2 × 带宽。
             ScopeMode.CENTER -> Triple(
-                m.firstFreq - m.secondFreq,
+                (m.firstFreq - m.secondFreq).coerceAtLeast(0L),
                 m.firstFreq + m.secondFreq,
                 m.firstFreq
             )
-            // Fixed：两个字段就是左右边缘。
-            ScopeMode.FIXED -> Triple(
-                m.firstFreq,
-                m.secondFreq,
-                (m.firstFreq + m.secondFreq) / 2
-            )
+            // Fixed / Scroll-C / Scroll-F：两个字段就是左右边缘，负频下限安全钳位到 >= 0。
+            ScopeMode.FIXED, ScopeMode.SCROLL_C, ScopeMode.SCROLL_F -> {
+                val safeLow = m.firstFreq.coerceAtLeast(0L)
+                val safeHigh = m.secondFreq.coerceAtLeast(safeLow + 1L)
+                Triple(
+                    safeLow,
+                    safeHigh,
+                    (safeLow + safeHigh) / 2
+                )
+            }
         }
         return ScopeSweep(
             mode = m.mode,

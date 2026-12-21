@@ -1,5 +1,8 @@
 package com.ic705.protocol.civ
 
+import com.ic705.protocol.scope.ScopeFixedEdgeWindow
+import com.ic705.protocol.scope.ScopeMode
+
 /**
  * IC-705 SET > Connectors > MOD Input > DATA OFF MOD (0x1A 0x05 0x01 0x18) 枚举。
  * 经真机只读探针实测（02=MIC,USB, 03=WLAN）及 IC-705 CI-V 参考手册（A7560-8EX-6）双重核实。
@@ -48,6 +51,7 @@ object CivCommands {
     const val FUNC_MONITOR = 0x45
     const val FUNC_VOX = 0x46
     const val FUNC_MANUAL_NOTCH = 0x48
+    const val FUNC_DIAL_LOCK = 0x50
     const val FUNC_TONE = 0x42
     const val FUNC_TSQL = 0x43
     const val FUNC_DTCS = 0x4B
@@ -60,6 +64,7 @@ object CivCommands {
     const val SCOPE_HOLD = 0x17
     const val SCOPE_REFERENCE = 0x19
     const val SCOPE_SWEEP_SPEED = 0x1A
+    const val SCOPE_FIXED_EDGE = 0x1E
 
     const val SET_MENU_SUB = 0x05
     const val MENU_DATA_OFF_MOD_HI = 0x01
@@ -147,6 +152,11 @@ object CivCommands {
     fun setFunction(sub: Int, value: Int, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
         frame(0x16, sub, byteArrayOf(value.toByte()), to = to)
 
+    fun readAgcMode(to: Int = CivFrame.ADDRESS_IC705): CivFrame = readFunction(FUNC_AGC, to = to)
+
+    fun setAgcMode(mode: AgcMode, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
+        setFunction(FUNC_AGC, mode.wire, to = to)
+
     /** 0x11：衰减器，**不带子命令**，数据就是 BCD dB 值。 */
     fun setAttenuator(db: Int, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
         frame(0x11, data = byteArrayOf(Bcd.encodeByte(db)), to = to)
@@ -174,9 +184,17 @@ object CivCommands {
     fun setScopeDataOutput(on: Boolean, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
         frame(0x27, SCOPE_DATA_OUTPUT, byteArrayOf(if (on) 0x01 else 0x00), to = to)
 
-    /** 0x27 14：两个 BCD 字节，0000 = Center，0001 = Fixed。 */
+    /** 0x27 14：读取当前频谱模式。 */
+    fun readScopeMode(to: Int = CivFrame.ADDRESS_IC705): CivFrame =
+        frame(0x27, SCOPE_MODE, to = to)
+
+    /** 0x27 14：两个 BCD 字节，0000=Center，0001=Fixed，0002=SCROLL-C，0003=SCROLL-F。 */
+    fun setScopeMode(mode: ScopeMode, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
+        frame(0x27, SCOPE_MODE, Bcd.encodeLevel(mode.wire), to = to)
+
+    /** 0x27 14：兼容布尔重载，true = Center，false = Fixed。 */
     fun setScopeMode(center: Boolean, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
-        frame(0x27, SCOPE_MODE, Bcd.encodeLevel(if (center) 0 else 1), to = to)
+        setScopeMode(if (center) ScopeMode.CENTER else ScopeMode.FIXED, to = to)
 
     /**
      * 0x27 15：**六个数据字节**——前导固定 0x00，再跟 5 字节 BCD 跨度。
@@ -187,9 +205,25 @@ object CivCommands {
         return frame(0x27, SCOPE_SPAN, byteArrayOf(0x00) + Frequency.encode(hz), to = to)
     }
 
+    /** 0x27 16：FIX 边缘号 0001..0004（2 字节 BCD）。 */
     fun setScopeEdgeNumber(edge: Int, to: Int = CivFrame.ADDRESS_IC705): CivFrame {
         require(edge in 1..4) { "edge number out of range: $edge" }
-        return frame(0x27, SCOPE_EDGE_NUMBER, byteArrayOf(edge.toByte()), to = to)
+        return frame(0x27, SCOPE_EDGE_NUMBER, Bcd.encodeLevel(edge), to = to)
+    }
+
+    /**
+     * 0x27 1E：FIX 边缘频率设置（字典 3.44，共 12 字节）：
+     * ① 频段代码 01..17（1B BCD）+ ② 边缘号（仅允许 04）+ ③~⑦ 下限（5B BCD）+ ⑧~⑫ 上限（5B BCD）。
+     */
+    fun setScopeFixedEdge4(window: ScopeFixedEdgeWindow, to: Int = CivFrame.ADDRESS_IC705): CivFrame {
+        require(window.bandCode in 1..17) { "bandCode out of range: ${window.bandCode}" }
+        require(window.edgeNumber == 4) { "only Edge 4 is permitted: ${window.edgeNumber}" }
+        require(window.highHz > window.lowHz) { "invalid edge window: ${window.lowHz}..${window.highHz}" }
+        val data = byteArrayOf(
+            Bcd.encodeByte(window.bandCode),
+            Bcd.encodeByte(window.edgeNumber)
+        ) + Frequency.encode(window.lowHz) + Frequency.encode(window.highHz)
+        return frame(0x27, SCOPE_FIXED_EDGE, data, to = to)
     }
 
     fun setScopeHold(on: Boolean, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
@@ -320,4 +354,21 @@ object CivCommands {
             ),
             to = to
         )
+}
+
+/** 0x16 0x12：AGC 时间常数档位（01=FAST 快、02=MID 中、03=SLOW 慢）。 */
+enum class AgcMode(val wire: Int, val shortLabel: String, val label: String) {
+    FAST(0x01, "F", "FAST"),
+    MID(0x02, "M", "MID"),
+    SLOW(0x03, "S", "SLOW");
+
+    fun next(): AgcMode = when (this) {
+        FAST -> MID
+        MID -> SLOW
+        SLOW -> FAST
+    }
+
+    companion object {
+        fun fromWire(value: Int): AgcMode? = entries.firstOrNull { it.wire == value }
+    }
 }

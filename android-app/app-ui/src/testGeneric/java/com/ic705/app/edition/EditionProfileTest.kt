@@ -21,6 +21,8 @@ class EditionProfileTest {
         val profile = EditionProfileProvider.create()
 
         assertEquals("generic", profile.editionId)
+        assertEquals(3, profile.menuGridColumns)
+        assertEquals(3, profile.menuGridRows)
         assertFalse(profile.layoutPolicy.defaultLowPerformanceMode)
         assertEquals(20, profile.layoutPolicy.defaultScopeFps)
         assertEquals(HardwareKeyPolicy.GENERIC_ANDROID, profile.pttKeyPolicy.hardwareKeyPolicy)

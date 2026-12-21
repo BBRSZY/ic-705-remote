@@ -42,7 +42,12 @@ enum class CustomKeyAction(
     TOGGLE_FAVORITE_SCAN("toggle_favorite_scan", "启停收藏扫频"),
     NEXT_FAVORITE_CHANNEL("next_favorite_channel", "切换下一收藏频点"),
     REPLAY_RECENT_15S("replay_recent_15s", "回放近 15 秒", requiresAudio = true),
-    TOGGLE_QSO_RECORDING("toggle_qso_recording", "启停通联录音", requiresAudio = true);
+    TOGGLE_QSO_RECORDING("toggle_qso_recording", "启停通联录音", requiresAudio = true),
+    PEAK_JUMP_MAX("peak_jump_max", "跳至频谱最强峰"),
+    PEAK_NEXT("peak_next", "切换下一频谱峰"),
+    IGNORE_CURRENT_PEAK("ignore_current_peak", "忽略当前峰(60s)"),
+    TOGGLE_SENTINEL("toggle_sentinel", "启停抓台哨兵"),
+    TOGGLE_DF_SCAN("toggle_df_scan", "启停 ∂F 周边快扫");
 
     fun txAudioSlotIndexOrNull(): Int? = when (this) {
         TX_AUDIO_SLOT_1 -> 1
@@ -102,7 +107,12 @@ enum class CustomKeyActionCategory(val title: String, val actions: List<CustomKe
             CustomKeyAction.TOGGLE_VFO_MEMORY,
             CustomKeyAction.OPEN_FAVORITES,
             CustomKeyAction.TOGGLE_FAVORITE_SCAN,
-            CustomKeyAction.NEXT_FAVORITE_CHANNEL
+            CustomKeyAction.NEXT_FAVORITE_CHANNEL,
+            CustomKeyAction.PEAK_JUMP_MAX,
+            CustomKeyAction.PEAK_NEXT,
+            CustomKeyAction.IGNORE_CURRENT_PEAK,
+            CustomKeyAction.TOGGLE_SENTINEL,
+            CustomKeyAction.TOGGLE_DF_SCAN
         )
     ),
     LEVEL_AND_AUDIO(

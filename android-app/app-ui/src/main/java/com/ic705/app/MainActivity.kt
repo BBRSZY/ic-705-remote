@@ -23,7 +23,13 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.ic705.app.databinding.ActivityMainBinding
 import com.ic705.app.edition.formatTouchPttIdleText
 import com.ic705.app.edition.formatTouchPttTransmittingText
+import com.ic705.app.ui.quick.QuickPeakUiState
+import com.ic705.app.ui.quick.QuickReplayUiState
+import com.ic705.app.ui.quick.QuickScanUiState
+import com.ic705.app.ui.quick.QuickVoiceSlotItem
+import com.ic705.app.ui.quick.QuickVoiceSlotsUiState
 import com.ic705.audio.AndroidAudioRecordSource
+import com.ic705.audio.ReplayState
 import com.ic705.hardware.PttKeyEvent
 import com.ic705.hardware.PttKeyPath
 import com.ic705.protocol.civ.CivCommands
@@ -31,6 +37,8 @@ import com.ic705.protocol.civ.FilterSlot
 import com.ic705.protocol.civ.Mode
 import com.ic705.protocol.meter.MeterCalibration
 import com.ic705.protocol.meter.MeterId
+import com.ic705.protocol.scanner.DeltaFScanStatus
+import com.ic705.protocol.scanner.ScannerStatus
 import com.ic705.protocol.scope.ScopeMode
 import com.ic705.protocol.state.TxState
 import com.ic705.protocol.transport.LinkState
@@ -57,6 +65,10 @@ class MainActivity : AppCompatActivity() {
     private var draggingSeekSub: Int? = null
     private var scopeVisibleLastFrame = false
     private var isLightTheme = false
+    private var isActivityVisible = false
+    private var perfMonitorDesired = false
+    private var lastStickyFreqBar: Boolean? = null
+    private var expPerfMonitor: ExpPerfMonitor? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         isLightTheme = ThemeHelper.applyActivityTheme(this)
@@ -72,13 +84,21 @@ class MainActivity : AppCompatActivity() {
         ensurePermissions()
         coordinator.setRecordAudioPermission(hasRecordAudioPermission())
 
+        if (ExpPerfParser.isExpPackageName(packageName)) {
+            expPerfMonitor = ExpPerfMonitor(applicationContext) { line ->
+                ThemeHelper.applyTextIfChanged(binding.expPerfText, line)
+            }
+        }
+
         setupListeners()
         observeCoordinator()
     }
 
     override fun onStart() {
         super.onStart()
+        isActivityVisible = true
         coordinator.setUiForeground(true)
+        syncExpPerfMonitor()
     }
 
     override fun onResume() {
@@ -92,6 +112,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        isActivityVisible = false
+        syncExpPerfMonitor()
         coordinator.setUiForeground(false)
         super.onStop()
     }
@@ -113,10 +135,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        expPerfMonitor?.release()
+        expPerfMonitor = null
         if (isFinishing && !isChangingConfigurations) {
             coordinator.release()
         }
         super.onDestroy()
+    }
+
+    private fun syncExpPerfMonitor() {
+        val monitor = expPerfMonitor ?: return
+        if (isActivityVisible && perfMonitorDesired) {
+            monitor.start()
+        } else {
+            monitor.stop()
+        }
     }
 
     // ---------------- 权限 ----------------
@@ -185,9 +218,46 @@ class MainActivity : AppCompatActivity() {
         binding.toggleCompactButton.setOnClickListener {
             compactMode = !compactMode
             binding.compactPanel.visibility = if (compactMode) View.VISIBLE else View.GONE
+            binding.coreFreqCard.visibility = if (compactMode) View.GONE else View.VISIBLE
             binding.fullPanel.visibility = if (compactMode) View.GONE else View.VISIBLE
             binding.toggleCompactButton.text =
                 getString(if (compactMode) R.string.btn_full_mode else R.string.btn_compact_mode)
+        }
+
+        binding.quickScanCard.onToggleDfScan = {
+            if (coordinator.uiState.value.deltaFScanState.status != DeltaFScanStatus.IDLE) {
+                coordinator.stopDeltaFScan()
+            } else {
+                coordinator.toggleDeltaFScan()
+            }
+        }
+        binding.quickScanCard.onToggleFavScan = { coordinator.toggleFavoriteScan() }
+        binding.quickScanCard.onOpenSettings = {
+            startActivity(Intent(this, FeatureSettingsActivity::class.java))
+        }
+
+        binding.quickPeakCard.onToggleSentinel = { coordinator.toggleSentinel() }
+        binding.quickPeakCard.onToggleAutoJump = {
+            coordinator.setSentinelAutoJumpEnabled(!coordinator.uiState.value.sentinelAutoJumpEnabled)
+        }
+        binding.quickPeakCard.onJumpMax = { coordinator.jumpToMaxPeak() }
+        binding.quickPeakCard.onJumpNext = { coordinator.jumpToNextPeak() }
+        binding.quickPeakCard.onIgnorePeak = { coordinator.ignoreCurrentPeak() }
+
+        binding.quickReplayCard.onToggleReplay = {
+            if (coordinator.uiState.value.replayState != ReplayState.IDLE) {
+                coordinator.stopAudioReplay()
+            } else {
+                coordinator.replayRecentSeconds(30)
+            }
+        }
+        binding.quickReplayCard.onToggleRecord = { coordinator.toggleQsoRecording() }
+        binding.quickReplayCard.onOpenReplayPage = {
+            VoiceReplayDialog.show(this, coordinator, isLightTheme)
+        }
+
+        binding.quickVoiceSlotsCard.onSlotClick = { slotIndex ->
+            coordinator.triggerVoiceTxSlot(slotIndex)
         }
 
         binding.featureSettingsButton.setOnClickListener {
@@ -247,6 +317,10 @@ class MainActivity : AppCompatActivity() {
         binding.anfButton.setOnClickListener { coordinator.toggleFunction(CivCommands.FUNC_ANF) }
         binding.compButton.setOnClickListener { coordinator.toggleFunction(CivCommands.FUNC_COMP) }
         binding.attButton.setOnClickListener { coordinator.cycleAttenuator() }
+        binding.agcButton.setOnClickListener { coordinator.cycleAgcMode() }
+        binding.voxButton.setOnClickListener { coordinator.toggleFunction(CivCommands.FUNC_VOX) }
+        binding.moniButton.setOnClickListener { coordinator.toggleFunction(CivCommands.FUNC_MONITOR) }
+        binding.lockButton.setOnClickListener { coordinator.toggleFunction(CivCommands.FUNC_DIAL_LOCK) }
         binding.vfoMemoryToggleButton.setOnClickListener {
             coordinator.setMemoryMode(!coordinator.uiState.value.memoryMode)
         }
@@ -355,9 +429,14 @@ class MainActivity : AppCompatActivity() {
         binding.rxMeterView.setLowPerformanceMode(s.lowPerformanceMode)
         binding.txMeterView.setLowPerformanceMode(s.lowPerformanceMode)
 
-        ThemeHelper.applyTextIfChanged(binding.statusText, describe(s.linkState))
+        val statusLabel = if (s.linkState == LinkState.RECONNECTING && !s.reconnectStatusText.isNullOrBlank()) {
+            s.reconnectStatusText
+        } else {
+            describe(s.linkState)
+        }
+        ThemeHelper.applyTextIfChanged(binding.statusText, statusLabel)
         val statusColorRes = when (s.linkState) {
-            LinkState.READY -> if (isLightTheme) R.color.ic705_light_cyan_dark else R.color.ic705_connected_green
+            LinkState.READY -> if (isLightTheme) R.color.ic705_light_connected_green else R.color.ic705_connected_green
             LinkState.FAILED -> R.color.ic705_danger
             LinkState.DISCOVERING,
             LinkState.AUTHENTICATING,
@@ -369,13 +448,35 @@ class MainActivity : AppCompatActivity() {
         val addrTag = "CI-V 0x%02X".format(s.radioCivAddress)
         val linkCapLabel = when (s.transportKind) {
             TransportKind.WIFI_UDP -> "Wi-Fi UDP（控制 / 仪表 / 频谱 | $addrTag）"
-            TransportKind.BLUETOOTH_SPP -> "蓝牙 SPP（仅控制与仪表 | $addrTag）"
+            TransportKind.BLUETOOTH_SPP -> if (editionProfile.supportsBluetoothVoice) {
+                "蓝牙 SPP+HFP（控制 / 仪表 / HFP语音 | $addrTag）"
+            } else {
+                "蓝牙 SPP（仅控制与仪表 | $addrTag）"
+            }
             null -> when (s.lastTransportKind) {
                 TransportKind.WIFI_UDP -> "未连接（上次: Wi-Fi | $addrTag）"
-                TransportKind.BLUETOOTH_SPP -> "未连接（上次: 蓝牙仅控制 | $addrTag）"
+                TransportKind.BLUETOOTH_SPP -> if (editionProfile.supportsBluetoothVoice) {
+                    "未连接（上次: 蓝牙 SPP+HFP | $addrTag）"
+                } else {
+                    "未连接（上次: 蓝牙仅控制 | $addrTag）"
+                }
             }
         }
         ThemeHelper.applyTextIfChanged(binding.linkCapText, linkCapLabel)
+
+        val mdcPkt = s.lastMdc1200Packet
+        if (mdcPkt != null) {
+            binding.mdc1200StatusText.visibility = View.VISIBLE
+            val badge = mdcPkt.formatBadge()
+            val extra = if (s.recentMdc1200Packets.size > 1) {
+                "  |  最近: " + s.recentMdc1200Packets.drop(1).take(3).joinToString(", ") { it.unitIdHex }
+            } else {
+                ""
+            }
+            ThemeHelper.applyTextIfChanged(binding.mdc1200StatusText, badge + extra)
+        } else {
+            binding.mdc1200StatusText.visibility = View.GONE
+        }
 
         val disconnected = s.linkState == LinkState.DISCONNECTED || s.linkState == LinkState.FAILED
         ThemeHelper.applyTextIfChanged(
@@ -395,6 +496,12 @@ class MainActivity : AppCompatActivity() {
         }
         if (s.frequencyHz != null && s.capabilities.scope && s.showScope) {
             binding.spectrumView.updateTunedFrequency(s.frequencyHz)
+            binding.spectrumView.updatePeaks(s.spectrumPeaks)
+            binding.spectrumView.updateThresholdLine(
+                noiseFloor = s.currentNoiseFloor,
+                delta = s.peakThresholdDelta,
+                visible = s.scopeEnabled
+            )
         }
 
         val stepText = formatStep(s.tuningStepHz)
@@ -503,6 +610,27 @@ class MainActivity : AppCompatActivity() {
             ThemeHelper.applyVisibilityIfChanged(binding.audioWarningText, View.GONE)
         }
 
+        if (lastStickyFreqBar != s.stickyFreqBar) {
+            lastStickyFreqBar = s.stickyFreqBar
+            val card = binding.coreFreqCard
+            val curParent = card.parent as? android.view.ViewGroup
+            val targetParent = if (s.stickyFreqBar) binding.mainRootContainer else binding.fullPanelContent
+            if (curParent !== targetParent) {
+                curParent?.removeView(card)
+                val insertIndex = if (s.stickyFreqBar) {
+                    binding.mainRootContainer.indexOfChild(binding.fullPanel).coerceAtLeast(0)
+                } else {
+                    0
+                }
+                targetParent.addView(card, insertIndex)
+            }
+        }
+
+        val expPerfVisible = ExpPerfParser.isExpPackageName(packageName) && s.showExpPerfMonitor
+        if (perfMonitorDesired != expPerfVisible) {
+            perfMonitorDesired = expPerfVisible
+            syncExpPerfMonitor()
+        }
         if (s.showMainStatusBar) {
             ThemeHelper.applyTextIfChanged(
                 binding.hardwareStatusText,
@@ -513,9 +641,116 @@ class MainActivity : AppCompatActivity() {
                     primaryPtt = s.primaryPtt
                 )
             )
-            ThemeHelper.applyVisibilityIfChanged(binding.hardwareBar, View.VISIBLE)
+            ThemeHelper.applyVisibilityIfChanged(binding.hardwareStatusText, View.VISIBLE)
         } else {
-            ThemeHelper.applyVisibilityIfChanged(binding.hardwareBar, View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(binding.hardwareStatusText, View.GONE)
+        }
+        ThemeHelper.applyVisibilityIfChanged(binding.expPerfText, if (expPerfVisible) View.VISIBLE else View.GONE)
+        ThemeHelper.applyVisibilityIfChanged(
+            binding.hardwareBar,
+            if (s.showMainStatusBar || expPerfVisible) View.VISIBLE else View.GONE
+        )
+
+        ThemeHelper.applyVisibilityIfChanged(binding.quickScanCard, if (s.showQuickScan) View.VISIBLE else View.GONE)
+        if (s.showQuickScan) {
+            val df = s.deltaFScanState
+            val dfRunning = df.status != DeltaFScanStatus.IDLE
+            val favRunning = s.scannerState.status != ScannerStatus.IDLE
+            val scanSummary = when {
+                dfRunning -> "SCAN · ∂F"
+                favRunning -> "SCAN · FAV"
+                df.hits.isNotEmpty() -> "SCAN · 命中 ${df.hits.size}"
+                else -> "SCAN"
+            }
+            binding.quickScanCard.render(
+                QuickScanUiState(
+                    dfRunning = dfRunning,
+                    favScanRunning = favRunning,
+                    statusSummary = scanSummary,
+                    favoriteCount = s.favorites.size
+                ),
+                isLightTheme
+            )
+        }
+
+        ThemeHelper.applyVisibilityIfChanged(binding.quickPeakCard, if (s.showQuickPeak) View.VISIBLE else View.GONE)
+        if (s.showQuickPeak) {
+            val topPeak = s.spectrumPeaks.firstOrNull()
+            val peakSummary = if (topPeak != null) {
+                "PEAK · %.3f MHz".format(java.util.Locale.US, topPeak.frequencyHz / 1_000_000.0)
+            } else {
+                "PEAK"
+            }
+            binding.quickPeakCard.render(
+                QuickPeakUiState(
+                    scopeSupported = s.capabilities.scope,
+                    sentinelEnabled = s.sentinelEnabled,
+                    autoJumpEnabled = s.sentinelAutoJumpEnabled,
+                    topPeakSummary = peakSummary,
+                    ignoredCount = s.ignoredPeakCount,
+                    thresholdDelta = s.peakThresholdDelta
+                ),
+                isLightTheme
+            )
+        }
+
+        ThemeHelper.applyVisibilityIfChanged(binding.quickReplayCard, if (s.showQuickReplay) View.VISIBLE else View.GONE)
+        if (s.showQuickReplay) {
+            val recSec = (s.qsoRecordingDurationMs / 1000L).toInt().coerceAtLeast(0)
+            val replaySummary = when {
+                !s.capabilities.audio -> "仅 Wi-Fi 语音可用"
+                s.isQsoRecording -> "REC · %02d:%02d".format(java.util.Locale.US, recSec / 60, recSec % 60)
+                s.replayState != ReplayState.IDLE -> "PLAY · 30s"
+                else -> "REC"
+            }
+            val replayProgress = when {
+                !s.capabilities.audio -> 0
+                s.isQsoRecording -> ((recSec % 30) * 100 / 30).coerceIn(10, 100)
+                s.replayState != ReplayState.IDLE -> 100
+                else -> 0
+            }
+            binding.quickReplayCard.render(
+                QuickReplayUiState(
+                    audioSupported = s.capabilities.audio,
+                    isReplaying = s.replayState != ReplayState.IDLE,
+                    isRecording = s.isQsoRecording,
+                    statusSummary = replaySummary,
+                    savedCount = s.qsoRecordings.size,
+                    bufferProgressPercent = replayProgress
+                ),
+                isLightTheme
+            )
+        }
+
+        ThemeHelper.applyVisibilityIfChanged(
+            binding.quickVoiceSlotsCard,
+            if (s.showQuickVoiceSlots) View.VISIBLE else View.GONE
+        )
+        val effectiveVoiceSlot = if (transmitting) s.activeVoiceTxSlot else null
+        if (s.showQuickVoiceSlots) {
+            val isBtBlocked = s.transportKind == TransportKind.BLUETOOTH_SPP &&
+                !editionProfile.supportsBluetoothLocalFileTx
+            val slotItems = s.txAudioSlots.map { slot ->
+                QuickVoiceSlotItem(
+                    slotIndex = slot.slotIndex,
+                    label = slot.shortLabel(),
+                    isBound = slot.isBound(),
+                    isTransmitting = effectiveVoiceSlot == slot.slotIndex
+                )
+            }
+            val voiceHint = when {
+                isBtBlocked -> ""
+                effectiveVoiceSlot != null -> "TX T$effectiveVoiceSlot"
+                else -> ""
+            }
+            binding.quickVoiceSlotsCard.render(
+                QuickVoiceSlotsUiState(
+                    slots = slotItems,
+                    btLocalFileBlocked = isBtBlocked,
+                    statusHint = voiceHint
+                ),
+                isLightTheme
+            )
         }
 
         ThemeHelper.applyTextIfChanged(binding.vfoMemoryToggleButton, if (s.memoryMode) "MEMO" else "VFO")
@@ -525,7 +760,7 @@ class MainActivity : AppCompatActivity() {
 
         if (showScopeNow) {
             ThemeHelper.styleScopeToggleButton(binding.scopeToggleButton, s.scopeEnabled, isLightTheme)
-            ThemeHelper.applyTextIfChanged(binding.scopeModeButton, if (s.scopeMode == ScopeMode.CENTER) "CTR" else "FIX")
+            ThemeHelper.applyTextIfChanged(binding.scopeModeButton, s.scopeMode.shortLabel)
             ThemeHelper.applyTextIfChanged(binding.scopeSpanButton, "±${formatStep(s.scopeSpanHz)}")
         }
 
@@ -579,22 +814,54 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (s.showFunctionsAndLevels) {
-            styleTile(binding.preampButton, "PRE", if (s.preamp) "ON" else "OFF", s.preamp)
-            styleTile(binding.nbButton, "NB", if (s.nb) "ON" else "OFF", s.nb)
-            styleTile(binding.nrButton, "NR", if (s.nr) "ON" else "OFF", s.nr)
-            styleTile(binding.anfButton, "ANF", if (s.anf) "ON" else "OFF", s.anf)
-            styleTile(binding.compButton, "COMP", if (s.comp) "ON" else "OFF", s.comp)
-            styleTile(
-                binding.attButton,
-                "ATT",
-                if (s.attenuatorDb > 0) "${s.attenuatorDb}dB" else "OFF",
-                s.attenuatorDb > 0
+            val cv = s.controlsVisibility
+            ThemeHelper.applyVisibilityIfChanged(binding.preampButton, if (cv.showPre) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(binding.nbButton, if (cv.showNb) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(binding.nrButton, if (cv.showNr) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(
+                binding.funcButtonsRow1,
+                if (cv.showPre || cv.showNb || cv.showNr) View.VISIBLE else View.GONE
             )
 
-            val showAf = ControlLevelItem.AF in s.controlLevelItems
-            val showRf = ControlLevelItem.RF in s.controlLevelItems
-            val showSql = ControlLevelItem.SQL in s.controlLevelItems
-            val showPwr = ControlLevelItem.PWR in s.controlLevelItems
+            ThemeHelper.applyVisibilityIfChanged(binding.anfButton, if (cv.showAnf) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(binding.compButton, if (cv.showComp) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(binding.attButton, if (cv.showAtt) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(
+                binding.funcButtonsRow2,
+                if (cv.showAnf || cv.showComp || cv.showAtt) View.VISIBLE else View.GONE
+            )
+
+            ThemeHelper.applyVisibilityIfChanged(binding.agcButton, if (cv.showAgc) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(binding.voxButton, if (cv.showVox) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(binding.moniButton, if (cv.showMoni) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(binding.lockButton, if (cv.showLock) View.VISIBLE else View.GONE)
+            ThemeHelper.applyVisibilityIfChanged(
+                binding.funcButtonsRow3,
+                if (cv.showAgc || cv.showVox || cv.showMoni || cv.showLock) View.VISIBLE else View.GONE
+            )
+
+            if (cv.showPre) styleTile(binding.preampButton, "PRE", if (s.preamp) "ON" else "OFF", s.preamp)
+            if (cv.showNb) styleTile(binding.nbButton, "NB", if (s.nb) "ON" else "OFF", s.nb)
+            if (cv.showNr) styleTile(binding.nrButton, "NR", if (s.nr) "ON" else "OFF", s.nr)
+            if (cv.showAnf) styleTile(binding.anfButton, "ANF", if (s.anf) "ON" else "OFF", s.anf)
+            if (cv.showComp) styleTile(binding.compButton, "COMP", if (s.comp) "ON" else "OFF", s.comp)
+            if (cv.showAtt) {
+                styleTile(
+                    binding.attButton,
+                    "ATT",
+                    if (s.attenuatorDb > 0) "${s.attenuatorDb}dB" else "OFF",
+                    s.attenuatorDb > 0
+                )
+            }
+            if (cv.showAgc) styleTile(binding.agcButton, "AGC", s.agcMode.label, true)
+            if (cv.showVox) styleTile(binding.voxButton, "VOX", if (s.vox) "ON" else "OFF", s.vox)
+            if (cv.showMoni) styleTile(binding.moniButton, "MONI", if (s.monitor) "ON" else "OFF", s.monitor)
+            if (cv.showLock) styleTile(binding.lockButton, "LOCK", if (s.dialLock) "ON" else "OFF", s.dialLock)
+
+            val showAf = cv.showAf
+            val showRf = cv.showRf
+            val showSql = cv.showSql
+            val showPwr = cv.showPwr
 
             ThemeHelper.applyVisibilityIfChanged(binding.afLevelRow, if (showAf) View.VISIBLE else View.GONE)
             ThemeHelper.applyVisibilityIfChanged(binding.rfLevelRow, if (showRf) View.VISIBLE else View.GONE)
@@ -628,7 +895,7 @@ class MainActivity : AppCompatActivity() {
         if (!s.showTouchPtt) return
         val touchToggle = editionProfile.pttKeyPolicy.supportsTouchPttToggleMode && s.touchPttToggleMode
         val sourceSuffix = when {
-            s.activeVoiceTxSlot != null -> "（发射:T${s.activeVoiceTxSlot}）"
+            effectiveVoiceSlot != null -> "（发射:T$effectiveVoiceSlot）"
             s.txAudioSourceMode != com.ic705.audio.TxAudioSourceKind.MIC -> "（${s.txAudioSourceMode.shortBadge}）"
             else -> ""
         }

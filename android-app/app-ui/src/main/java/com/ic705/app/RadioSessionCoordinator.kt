@@ -2,11 +2,15 @@ package com.ic705.app
 
 import com.ic705.audio.AudioConfig
 import com.ic705.audio.AudioStats
+import com.ic705.audio.ClassicTailTone
 import com.ic705.audio.HalfDuplexAudioEngine
 import com.ic705.audio.QsoWavRecorder
 import com.ic705.audio.ReplayState
 import com.ic705.audio.TxAudioSourceKind
 import com.ic705.audio.TxPcmProcessor
+import com.ic705.audio.TxTailAudioCache
+import com.ic705.audio.TxTailMode
+import com.ic705.audio.TxTailTiming
 import java.io.File
 import com.ic705.hardware.CustomKeyAction
 import com.ic705.hardware.CustomSlotConfig
@@ -16,6 +20,7 @@ import com.ic705.hardware.PrimaryPttConfig
 import com.ic705.hardware.PttDispatchOutcome
 import com.ic705.hardware.PttKeyEvent
 import com.ic705.hardware.PttKeyPath
+import com.ic705.protocol.civ.AgcMode
 import com.ic705.protocol.civ.CivCommands
 import com.ic705.protocol.civ.CivFrame
 import com.ic705.protocol.civ.CivReplies
@@ -28,19 +33,38 @@ import com.ic705.protocol.civ.Mode
 import com.ic705.protocol.civ.ToneMode
 import com.ic705.protocol.civ.VfoModeState
 import com.ic705.protocol.favorites.FavoriteChannel
+import com.ic705.protocol.mdc1200.Mdc1200Decoder
+import com.ic705.protocol.mdc1200.Mdc1200Encoder
+import com.ic705.protocol.mdc1200.Mdc1200Packet
+import com.ic705.protocol.mdc1200.MdcProtocol
+import com.ic705.protocol.mdc1200.MdcTimingParams
+import com.ic705.protocol.mdc1200.SignalingStandard
 import com.ic705.protocol.meter.MeterCalibration
 import com.ic705.protocol.meter.MeterId
 import com.ic705.protocol.meter.MeterPoller
 import com.ic705.protocol.meter.MeterReading
+import com.ic705.protocol.civ.CivScanCommands
+import com.ic705.protocol.civ.DeltaFSpan
 import com.ic705.protocol.scanner.ChannelScannerEngine
+import com.ic705.protocol.scanner.DeltaFHit
+import com.ic705.protocol.scanner.DeltaFScanConfig
+import com.ic705.protocol.scanner.DeltaFScanEngine
+import com.ic705.protocol.scanner.DeltaFScanRadioPort
+import com.ic705.protocol.scanner.DeltaFScanState
+import com.ic705.protocol.scanner.DeltaFScanStatus
+import com.ic705.protocol.scanner.DeltaFStopReason
 import com.ic705.protocol.scanner.ScanSpeedPreset
 import com.ic705.protocol.scanner.ScannerRadioPort
 import com.ic705.protocol.scanner.ScannerState
 import com.ic705.protocol.scanner.ScannerStatus
 import com.ic705.protocol.scanner.ScannerStopReason
 import com.ic705.protocol.scope.ScopeAssembler
+import com.ic705.protocol.scope.ScopeFixedEdgePlanner
+import com.ic705.protocol.scope.ScopeFixedEdgeWindow
 import com.ic705.protocol.scope.ScopeMode
 import com.ic705.protocol.scope.ScopeSweep
+import com.ic705.protocol.scope.SpectrumPeakDetector
+import com.ic705.protocol.scope.SpectrumSentinelEngine
 import com.ic705.protocol.state.PttRequestResult
 import com.ic705.protocol.state.PttSource
 import com.ic705.protocol.state.TxController
@@ -54,6 +78,7 @@ import com.ic705.protocol.swr.SwrSweepEngine
 import com.ic705.protocol.swr.SwrSweepState
 import com.ic705.protocol.swr.SwrSweepStatus
 import com.ic705.protocol.transport.AudioTransport
+import com.ic705.protocol.transport.ConnectionStateMachine
 import com.ic705.protocol.transport.LinkState
 import com.ic705.protocol.transport.PttCommandChannel
 import com.ic705.protocol.transport.RadioTransport
@@ -94,6 +119,22 @@ data class QsoRecordingItem(
     val durationSec: Long
 )
 
+data class SpectrumPeakSummary(
+    val frequencyHz: Long,
+    val amplitude: Int,
+    val rawAmplitude: Int
+)
+
+enum class PeakWindowStrategy(val id: String, val label: String) {
+    PLAN_B_SCROLL_F("plan_b_scroll_f", "方案B · SCROLL-F"),
+    PLAN_A_FIX_EDGE_4("plan_a_fix_edge_4", "方案A · FIX Edge4(±500k)");
+
+    companion object {
+        fun fromId(raw: String?): PeakWindowStrategy =
+            entries.firstOrNull { it.id == raw } ?: PLAN_B_SCROLL_F
+    }
+}
+
 data class RadioUiState(
     val linkState: LinkState = LinkState.DISCONNECTED,
     val transportKind: TransportKind? = null,
@@ -118,6 +159,10 @@ data class RadioUiState(
     val nr: Boolean = false,
     val anf: Boolean = false,
     val comp: Boolean = false,
+    val agcMode: AgcMode = AgcMode.MID,
+    val vox: Boolean = false,
+    val monitor: Boolean = false,
+    val dialLock: Boolean = false,
     val attenuatorDb: Int = 0,
     val meters: Map<MeterId, MeterReading> = emptyMap(),
     val txState: TxState = TxState.Idle,
@@ -145,9 +190,16 @@ data class RadioUiState(
     val showScope: Boolean = true,
     val showFunctionsAndLevels: Boolean = true,
     val showTouchPtt: Boolean = true,
+    val showQuickScan: Boolean = true,
+    val showQuickPeak: Boolean = true,
+    val showQuickReplay: Boolean = true,
+    val showQuickVoiceSlots: Boolean = true,
     val controlLevelCount: Int = 4,
     val controlLevelItems: List<ControlLevelItem> = ControlLevelItem.entries,
     val showMainStatusBar: Boolean = true,
+    val showExpPerfMonitor: Boolean = false,
+    val stickyFreqBar: Boolean = true,
+    val controlsVisibility: ControlsItemVisibility = ControlsItemVisibility(),
     val lowPerformanceMode: Boolean = false,
     val scopeFps: Int = 20,
     val lastTransportKind: TransportKind = TransportKind.WIFI_UDP,
@@ -161,6 +213,7 @@ data class RadioUiState(
     val txAudioSlots: List<TxAudioSlotConfig> = (1..AppSettingsStore.TX_AUDIO_SLOT_COUNT).map { TxAudioSlotConfig(it) },
     val selectedTxAudioSlot: Int = 1,
     val activeVoiceTxSlot: Int? = null,
+    val activeVoiceTxSessionId: Long = 0L,
     val mediaProjectionReady: Boolean = false,
     val supportsPlaybackBridge: Boolean = false,
     val memoryMode: Boolean = false,
@@ -182,7 +235,27 @@ data class RadioUiState(
     val qsoRecordingFileName: String? = null,
     val qsoRecordingDurationMs: Long = 0L,
     val qsoRecordings: List<QsoRecordingItem> = emptyList(),
-    val swrSweepState: SwrSweepState = SwrSweepState()
+    val swrSweepState: SwrSweepState = SwrSweepState(),
+    val spectrumPeaks: List<SpectrumPeakSummary> = emptyList(),
+    val peakThresholdDelta: Int = SpectrumPeakDetector.DEFAULT_THRESHOLD_DELTA,
+    val peakWindowStrategy: PeakWindowStrategy = PeakWindowStrategy.PLAN_B_SCROLL_F,
+    val currentNoiseFloor: Int = 0,
+    val sentinelEnabled: Boolean = false,
+    val sentinelAutoJumpEnabled: Boolean = false,
+    val sentinelSquelchHolding: Boolean = false,
+    val sentinelAutoRecordEnabled: Boolean = true,
+    val sentinelStatusText: String = "未开启",
+    val ignoredPeakCount: Int = 0,
+    val ignoredPeakMaxRemainingSec: Int = 0,
+    val deltaFScanState: DeltaFScanState = DeltaFScanState(),
+    val txTailPrefs: TxTailPrefs = TxTailPrefs(),
+    val txTailPlaying: Boolean = false,
+    val lastMdc1200Packet: Mdc1200Packet? = null,
+    val recentMdc1200Packets: List<Mdc1200Packet> = emptyList(),
+    val autoReconnectEnabled: Boolean = true,
+    val reconnectAttempt: Int = 0,
+    val reconnectNextDelaySec: Int = 0,
+    val reconnectStatusText: String? = null
 )
 
 /**
@@ -197,7 +270,9 @@ class RadioSessionCoordinator(
     private val safetyConfig: TxSafetyConfig = TxSafetyConfig(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val audioEngine: HalfDuplexAudioEngine? = HalfDuplexAudioEngine(),
-    hardwareKeyPolicy: HardwareKeyPolicy = HardwareKeyPolicy.BODYCAM_DSJ_HECH1A1
+    hardwareKeyPolicy: HardwareKeyPolicy = HardwareKeyPolicy.BODYCAM_DSJ_HECH1A1,
+    private val supportsBluetoothVoice: Boolean = false,
+    private val supportsBluetoothLocalFileTx: Boolean = false
 ) {
     private val txController = TxController(safetyConfig, clock)
     private val meterPoller = MeterPoller()
@@ -213,6 +288,9 @@ class RadioSessionCoordinator(
     var onTxMeterPrefsChanged: ((Int, List<MeterId>) -> Unit)? = null
     var onControlLevelPrefsChanged: ((Int, List<ControlLevelItem>) -> Unit)? = null
     var onShowMainStatusBarChanged: ((Boolean) -> Unit)? = null
+    var onShowExpPerfMonitorChanged: ((Boolean) -> Unit)? = null
+    var onStickyFreqBarChanged: ((Boolean) -> Unit)? = null
+    var onControlsVisibilityChanged: ((ControlsItemVisibility) -> Unit)? = null
     var onLowPerformanceModeChanged: ((Boolean) -> Unit)? = null
     var onScopeFpsChanged: ((Int) -> Unit)? = null
     var onMicPrewarmChanged: ((Boolean) -> Unit)? = null
@@ -225,6 +303,39 @@ class RadioSessionCoordinator(
     var onBeforeDisconnect: (suspend (TransportKind?) -> Unit)? = null
     var onFavoritesChanged: ((List<FavoriteChannel>) -> Unit)? = null
     var onScanSpeedChanged: ((ScanSpeedPreset) -> Unit)? = null
+    var onPeakThresholdDeltaChanged: ((Int) -> Unit)? = null
+    var onPeakWindowStrategyChanged: ((PeakWindowStrategy) -> Unit)? = null
+    var onSentinelAutoJumpChanged: ((Boolean) -> Unit)? = null
+    var onTxTailPrefsChanged: ((TxTailPrefs) -> Unit)? = null
+    var onAutoReconnectChanged: ((Boolean) -> Unit)? = null
+    var transportFactory: ((TransportConfig) -> RadioTransport?)? = null
+    private val connectionSm = ConnectionStateMachine()
+    private var lastConnectedConfig: TransportConfig? = null
+    @Volatile
+    private var userRequestedDisconnect: Boolean = false
+    @Volatile
+    private var wasReadyInSession: Boolean = false
+    @Volatile
+    private var lastLinkActivityAtMs: Long = 0L
+    private var reconnectJob: Job? = null
+    val txTailAudioCache = TxTailAudioCache(
+        mdcEncoderWithDuration = { unitId, isPost, amp, durationMs ->
+            Mdc1200Encoder.encodePttIdFrames(unitId, isPost, amp, durationMs)
+        }
+    )
+    private val mdc1200Decoder = Mdc1200Decoder(clock = clock, protocol = MdcProtocol.MDC1200)
+    private val mdc600Decoder = Mdc1200Decoder(clock = clock, protocol = MdcProtocol.MDC600)
+    private val txTailLock = Any()
+    @Volatile
+    private var txTailPlaying: Boolean = false
+    private var txTailTimeoutJob: Job? = null
+    var onStartBluetoothLocalFileTx: ((
+        uriString: String,
+        gainDb: Int,
+        onPreparedToTransmit: suspend () -> Boolean,
+        onCompleted: (errorMessage: String?) -> Unit
+    ) -> Unit)? = null
+    var onStopBluetoothLocalFileTx: (() -> Unit)? = null
     var qsoRecordingsDir: File? = null
 
     private val _openFavoritesEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
@@ -232,6 +343,12 @@ class RadioSessionCoordinator(
 
     @Volatile
     private var pendingSquelchDeferred: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    private var pendingToneSquelchDeferred: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    private var pendingScanAckDeferred: CompletableDeferred<Boolean>? = null
 
     @Volatile
     private var pendingSMeterDeferred: CompletableDeferred<Int>? = null
@@ -401,6 +518,103 @@ class RadioSessionCoordinator(
         clock = clock
     )
 
+    private val peakDetector = SpectrumPeakDetector()
+    private val sentinelEngine = SpectrumSentinelEngine(detector = peakDetector)
+    private var sentinelAutoRecordingActive = false
+    private val sentinelJumpInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var lastManualPeakOpMs: Long = 0L
+    private var manualOverrideUntilMs: Long = 0L
+    private var lastScopeSweep: ScopeSweep? = null
+    private var lastPeakProcessMs: Long = 0L
+    private var lastSentinelJumpDispatchedMs: Long = 0L
+    private var cachedScopeModeBeforeAutoScrollF: ScopeMode? = null
+    private var lastScopeOutOfRange: Boolean = false
+    private var lastScopeModeCommandMs: Long = 0L
+    private var activePlanAEdge4Window: ScopeFixedEdgeWindow? = null
+    private var lastPlanAEdge4UpdateMs: Long = 0L
+    private var peakWindowSessionActive: Boolean = false
+
+    private val deltaFPort = object : DeltaFScanRadioPort {
+        override suspend fun isMemoryMode(): Boolean = _uiState.value.memoryMode
+
+        override suspend fun isSplitEnabled(): Boolean = _uiState.value.split
+
+        override suspend fun readNoiseSquelchOpen(timeoutMs: Long): Boolean? =
+            scannerPort.readSquelchOpen(timeoutMs)
+
+        override suspend fun readToneSquelchOpen(timeoutMs: Long): Boolean? {
+            val active = transport ?: return null
+            if (active.state.value != LinkState.READY) return null
+            pendingToneSquelchDeferred?.cancel()
+            val deferred = CompletableDeferred<Boolean>()
+            pendingToneSquelchDeferred = deferred
+            return try {
+                if (!active.send(CivScanCommands.readToneSquelchStatus(to = targetCivAddress))) {
+                    null
+                } else {
+                    withTimeoutOrNull(timeoutMs) { deferred.await() }
+                }
+            } finally {
+                if (pendingToneSquelchDeferred === deferred) pendingToneSquelchDeferred = null
+            }
+        }
+
+        override suspend fun setDeltaFSpan(span: DeltaFSpan): Boolean =
+            sendScanCommandAwaitAck(CivScanCommands.setDeltaFSpan(span, to = targetCivAddress))
+
+        override suspend fun setScanResume(on: Boolean): Boolean =
+            sendScanCommandAwaitAck(CivScanCommands.setScanResume(on, to = targetCivAddress))
+
+        override suspend fun startDeltaFScan(fine: Boolean): Boolean =
+            sendScanCommandAwaitAck(CivScanCommands.startDeltaFScan(fine, to = targetCivAddress))
+
+        override suspend fun cancelDeltaFScan(): Boolean {
+            val active = transport ?: return false
+            if (active.state.value != LinkState.READY) return false
+            return active.send(CivScanCommands.cancelScan(to = targetCivAddress))
+        }
+
+        override suspend fun readCurrentFrequencyHz(timeoutMs: Long): Long? {
+            val active = transport ?: return null
+            if (active.state.value != LinkState.READY) return null
+            pendingFreqDeferred?.cancel()
+            val deferred = CompletableDeferred<Long>()
+            pendingFreqDeferred = deferred
+            return try {
+                if (!active.send(CivCommands.readFrequency(to = targetCivAddress))) {
+                    null
+                } else {
+                    withTimeoutOrNull(timeoutMs) { deferred.await() }
+                }
+            } finally {
+                if (pendingFreqDeferred === deferred) pendingFreqDeferred = null
+            }
+        }
+    }
+
+    private val deltaFScanEngine = DeltaFScanEngine(
+        port = deltaFPort,
+        scope = scope,
+        clock = clock
+    )
+
+    private suspend fun sendScanCommandAwaitAck(frame: CivFrame, timeoutMs: Long = 350L): Boolean {
+        val active = transport ?: return false
+        if (active.state.value != LinkState.READY) return false
+        pendingScanAckDeferred?.cancel()
+        val deferred = CompletableDeferred<Boolean>()
+        pendingScanAckDeferred = deferred
+        return try {
+            if (!active.send(frame)) {
+                false
+            } else {
+                withTimeoutOrNull(timeoutMs) { deferred.await() } == true
+            }
+        } finally {
+            if (pendingScanAckDeferred === deferred) pendingScanAckDeferred = null
+        }
+    }
+
     private val audioTxStateChannel = Channel<Pair<Boolean, Boolean>>(Channel.CONFLATED)
 
     private var transport: RadioTransport? = null
@@ -422,8 +636,19 @@ class RadioSessionCoordinator(
     @Volatile
     private var uiForeground: Boolean = true
 
+    private val voiceTxLock = Any()
+
     @Volatile
     private var savedVoiceTxRestoreMode: TxAudioSourceKind? = null
+
+    @Volatile
+    private var voiceTxSessionSeq: Long = 0L
+
+    @Volatile
+    private var activeVoiceTxSessionId: Long = 0L
+
+    @Volatile
+    private var voiceTxStarting: Boolean = false
 
     private val _uiState = MutableStateFlow(
         RadioUiState(
@@ -442,6 +667,20 @@ class RadioSessionCoordinator(
     init {
         scannerEngine.setLinkConnected(false)
         swrSweepEngine.setLinkConnected(false)
+        deltaFScanEngine.setLinkConnected(false)
+        scope.launch {
+            var lastStatus: DeltaFScanStatus? = null
+            deltaFScanEngine.state.collect { st ->
+                _uiState.value = _uiState.value.copy(deltaFScanState = st)
+                if (lastStatus != st.status) {
+                    if (st.status == DeltaFScanStatus.IDLE && lastStatus != null && st.stopReason != null) {
+                        emitLog("[∂F快扫] ${st.stopReason!!.message}")
+                    }
+                    lastStatus = st.status
+                    syncScopeSubscriptionIfNeeded()
+                }
+            }
+        }
         scope.launch {
             var lastSwrStatus: SwrSweepStatus? = null
             swrSweepEngine.state.collect { st ->
@@ -528,6 +767,11 @@ class RadioSessionCoordinator(
                     )
                 }
             }
+            audioEngine.setPreIdFramesProvider { providePreIdFrames() }
+            audioEngine.setOnRxPcmFrame { pcm -> handleRxPcmForMdc1200(pcm) }
+            audioEngine.setOnCustomTxSourceTerminated { reason ->
+                scope.launch { onVoiceTxSourceTerminated(reason) }
+            }
         }
     }
 
@@ -535,6 +779,24 @@ class RadioSessionCoordinator(
         get() = preferredCivAddress ?: transport?.radioCivAddress ?: CivFrame.ADDRESS_IC705
 
     fun connect(newTransport: RadioTransport, config: TransportConfig) {
+        connectInternal(newTransport, config, fromReconnect = false)
+    }
+
+    private fun connectInternal(
+        newTransport: RadioTransport,
+        config: TransportConfig,
+        fromReconnect: Boolean
+    ) {
+        if (!fromReconnect) {
+            cancelReconnectInternal(clearUserFlag = true)
+            wasReadyInSession = false
+            lastConnectedConfig = config
+            if (connectionSm.state == LinkState.DISCONNECTED) {
+                connectionSm.onConnectRequested()
+            } else if (connectionSm.state == LinkState.RECONNECTING || connectionSm.state == LinkState.FAILED) {
+                connectionSm.onRetry()
+            }
+        }
         connectJob?.cancel()
         stopHoldRepeatTicker()
         scopeSubscribedToRadio = false
@@ -556,6 +818,12 @@ class RadioSessionCoordinator(
             scopeAssembler.reset()
             meterPoller.reset()
             txController.onLinkLost()
+            abortTailPlayback()
+            forceClearVoiceTxSlot()
+            deltaFScanEngine.setLinkConnected(false)
+            if (!newTransport.capabilities.scope) {
+                stopSentinelInternal("切至蓝牙 SPP 自动停用哨兵")
+            }
 
             when (newTransport) {
                 is WifiUdpTransport -> newTransport.pttResultListener = txController
@@ -563,7 +831,7 @@ class RadioSessionCoordinator(
             }
             transport = newTransport
             _uiState.value = _uiState.value.copy(
-                linkState = LinkState.DISCOVERING,
+                linkState = if (fromReconnect) LinkState.RECONNECTING else LinkState.DISCOVERING,
                 transportKind = newTransport.kind,
                 lastTransportKind = newTransport.kind,
                 capabilities = newTransport.capabilities,
@@ -571,21 +839,57 @@ class RadioSessionCoordinator(
                 meters = emptyMap(),
                 audioStats = AudioStats(),
                 audioError = null,
-                rxMuted = false
+                rxMuted = false,
+                reconnectStatusText = if (fromReconnect) _uiState.value.reconnectStatusText else null
             )
             startTxTicker()
-            emitLog("开始连接：$config")
+            emitLog(if (fromReconnect) "正在重连：$config" else "开始连接：$config")
 
             collectJob = scope.launch {
                 launch {
+                    var thisTransportWasReady = false
                     newTransport.state.collectLatest { state ->
+                        if (transport !== newTransport) return@collectLatest
+                        val shouldKeepReconnectState = state == LinkState.RECONNECTING &&
+                            reconnectJob?.isActive == true
                         _uiState.value = _uiState.value.copy(
                             linkState = state,
-                            radioCivAddress = preferredCivAddress ?: newTransport.radioCivAddress
+                            radioCivAddress = preferredCivAddress ?: newTransport.radioCivAddress,
+                            reconnectStatusText = if (shouldKeepReconnectState) {
+                                _uiState.value.reconnectStatusText
+                            } else if (state == LinkState.READY || state == LinkState.DISCONNECTED || state == LinkState.FAILED) {
+                                null
+                            } else {
+                                _uiState.value.reconnectStatusText
+                            },
+                            reconnectAttempt = if (state == LinkState.READY || state == LinkState.DISCONNECTED || state == LinkState.FAILED) 0 else _uiState.value.reconnectAttempt,
+                            reconnectNextDelaySec = if (state == LinkState.READY || state == LinkState.DISCONNECTED || state == LinkState.FAILED) 0 else _uiState.value.reconnectNextDelaySec
                         )
                         if (state == LinkState.READY) {
+                            thisTransportWasReady = true
+                            wasReadyInSession = true
+                            lastLinkActivityAtMs = clock()
+                            lastConnectedConfig = config
+                            if (connectionSm.state != LinkState.READY) {
+                                if (connectionSm.state == LinkState.DISCONNECTED) {
+                                    connectionSm.onConnectRequested()
+                                }
+                                if (connectionSm.state == LinkState.DISCOVERING) {
+                                    connectionSm.onPeerFound()
+                                }
+                                if (connectionSm.state == LinkState.AUTHENTICATING ||
+                                    connectionSm.state == LinkState.RECONNECTING
+                                ) {
+                                    if (connectionSm.state == LinkState.RECONNECTING) {
+                                        connectionSm.onRetry()
+                                        connectionSm.onPeerFound()
+                                    }
+                                    connectionSm.onReady()
+                                }
+                            }
                             scannerEngine.setLinkConnected(true)
                             swrSweepEngine.setLinkConnected(true)
+                            deltaFScanEngine.setLinkConnected(true)
                             if (newTransport.capabilities.audio && newTransport is AudioTransport) {
                                 audioEngine?.start(newTransport)
                             } else {
@@ -595,21 +899,42 @@ class RadioSessionCoordinator(
                         } else {
                             scannerEngine.onConnectionLost()
                             swrSweepEngine.onConnectionLost()
+                            deltaFScanEngine.setLinkConnected(false)
+                            stopSentinelInternal("链路断开")
                             scopeSubscribedToRadio = false
                             txController.onLinkLost()
+                            abortTailPlayback()
+                            forceClearVoiceTxSlot()
                             stopRadioPolling()
                             audioEngine?.stop()
+
+                            if (state == LinkState.FAILED) {
+                                // 致命错误（密码错误、电台占线、无蓝牙权限/适配器）：严禁进入死循环重连
+                                cancelReconnectInternal(clearUserFlag = false)
+                                if (connectionSm.state != LinkState.FAILED) {
+                                    connectionSm.onAttemptFailed("连接失败", fatal = true)
+                                }
+                            } else if ((state == LinkState.DISCONNECTED || state == LinkState.RECONNECTING) &&
+                                (!fromReconnect || thisTransportWasReady) &&
+                                shouldAutoReconnectOnDrop()
+                            ) {
+                                scheduleAutoReconnect(config)
+                            }
                         }
                         syncTxStateToUi()
                     }
                 }
                 launch {
                     newTransport.heartbeats.collect { atMs ->
+                        lastLinkActivityAtMs = maxOf(lastLinkActivityAtMs, clock(), atMs)
                         txController.onHeartbeat(atMs)
                     }
                 }
                 launch {
                     newTransport.incoming.collect { frame ->
+                        if (frame.from != CivFrame.ADDRESS_CONTROLLER) {
+                            lastLinkActivityAtMs = clock()
+                        }
                         handleIncomingFrame(frame)
                     }
                 }
@@ -649,9 +974,139 @@ class RadioSessionCoordinator(
         _uiState.value = _uiState.value.copy(hasRecordAudioPermission = granted)
     }
 
+    fun setAutoReconnectEnabled(enabled: Boolean, persist: Boolean = true) {
+        val wasEnabled = _uiState.value.autoReconnectEnabled
+        _uiState.value = _uiState.value.copy(autoReconnectEnabled = enabled)
+        if (!enabled && (reconnectJob?.isActive == true || _uiState.value.linkState == LinkState.RECONNECTING)) {
+            cancelReconnectInternal(clearUserFlag = false)
+            _uiState.value = _uiState.value.copy(
+                linkState = LinkState.DISCONNECTED,
+                reconnectAttempt = 0,
+                reconnectNextDelaySec = 0,
+                reconnectStatusText = null
+            )
+            emitLog("已关闭自动重连，停止重连")
+        }
+        if (persist && wasEnabled != enabled) {
+            onAutoReconnectChanged?.invoke(enabled)
+        } else if (persist) {
+            onAutoReconnectChanged?.invoke(enabled)
+        }
+    }
+
+    private fun shouldAutoReconnectOnDrop(): Boolean =
+        _uiState.value.autoReconnectEnabled &&
+            !userRequestedDisconnect &&
+            wasReadyInSession &&
+            lastConnectedConfig != null &&
+            transportFactory != null &&
+            reconnectJob?.isActive != true
+
+    private fun cancelReconnectInternal(clearUserFlag: Boolean) {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        if (clearUserFlag) {
+            userRequestedDisconnect = false
+        }
+        connectionSm.onDisconnected()
+    }
+
+    private fun scheduleAutoReconnect(config: TransportConfig) {
+        if (reconnectJob?.isActive == true) return
+        if (connectionSm.state != LinkState.RECONNECTING) {
+            if (connectionSm.state == LinkState.DISCONNECTED) {
+                connectionSm.onConnectRequested()
+            }
+            connectionSm.onLinkLost()
+        }
+        reconnectJob = scope.launch {
+            while (isActive && !userRequestedDisconnect && _uiState.value.autoReconnectEnabled) {
+                connectionSm.onAttemptFailed("意外断链", fatal = false)
+                val attempt = connectionSm.consecutiveFailures
+                val delayMs = connectionSm.nextRetryDelayMs()
+                var remainingSec = ((delayMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                while (remainingSec > 0 && isActive && !userRequestedDisconnect && _uiState.value.autoReconnectEnabled) {
+                    val statusText = "重连中（第 $attempt 次，${remainingSec}s 后重试）…"
+                    _uiState.value = _uiState.value.copy(
+                        linkState = LinkState.RECONNECTING,
+                        reconnectAttempt = attempt,
+                        reconnectNextDelaySec = remainingSec,
+                        reconnectStatusText = statusText
+                    )
+                    delay(1_000L)
+                    remainingSec--
+                }
+                if (!isActive || userRequestedDisconnect || !_uiState.value.autoReconnectEnabled) {
+                    break
+                }
+                val factory = transportFactory ?: break
+                // 每次重连前确保旧 transport 与音频引擎完全释放，杜绝双实例抢占端口或音频线程
+                audioEngine?.stop()
+                stopRadioPolling()
+                val staleTransport = transport
+                transport = null
+                if (staleTransport != null) {
+                    withTimeoutOrNull(1_500L) {
+                        runCatching { staleTransport.disconnect() }
+                    }
+                }
+                val nextTransport = factory(config) ?: break
+                emitLog("意外断链，尝试第 $attempt 次自动重连…")
+                connectionSm.onRetry()
+                connectInternal(nextTransport, config, fromReconnect = true)
+                val attemptTimeoutMs = when (config) {
+                    is TransportConfig.Wifi -> RECONNECT_WIFI_CONNECT_TIMEOUT_MS
+                    is TransportConfig.Bluetooth -> RECONNECT_BT_CONNECT_TIMEOUT_MS
+                }
+                val completed = withTimeoutOrNull(attemptTimeoutMs) {
+                    connectJob?.join()
+                    true
+                } ?: false
+                if (!completed) {
+                    emitLog("第 $attempt 次重连超时（${attemptTimeoutMs / 1000}s），强制清理后继续退避重试")
+                    connectJob?.cancel()
+                    connectJob = null
+                    collectJob?.cancel()
+                    collectJob = null
+                    audioEngine?.stop()
+                    withTimeoutOrNull(1_500L) {
+                        runCatching { nextTransport.disconnect() }
+                    }
+                    if (transport === nextTransport) transport = null
+                    continue
+                }
+                if (!isActive || userRequestedDisconnect || !_uiState.value.autoReconnectEnabled) {
+                    break
+                }
+                if (nextTransport.state.value == LinkState.READY) {
+                    emitLog("自动重连成功（第 $attempt 次）")
+                    break
+                }
+                if (nextTransport.state.value == LinkState.FAILED) {
+                    emitLog("重连遇到致命错误，已停止自动重连")
+                    break
+                }
+            }
+            reconnectJob = null
+            if (userRequestedDisconnect || !_uiState.value.autoReconnectEnabled) {
+                _uiState.value = _uiState.value.copy(
+                    linkState = LinkState.DISCONNECTED,
+                    reconnectAttempt = 0,
+                    reconnectNextDelaySec = 0,
+                    reconnectStatusText = null
+                )
+            }
+        }
+    }
+
     fun disconnect() {
+        userRequestedDisconnect = true
+        wasReadyInSession = false
+        cancelReconnectInternal(clearUserFlag = false)
         scannerEngine.onConnectionLost()
         swrSweepEngine.onConnectionLost()
+        deltaFScanEngine.setLinkConnected(false)
+        stopSentinelInternal("主动断开")
         connectJob?.cancel()
         connectJob = null
         scopeSubscribedToRadio = false
@@ -661,8 +1116,18 @@ class RadioSessionCoordinator(
         txTickerJob = null
         hardwarePtt.resetPressedState()
         txController.onLinkLost()
+        abortTailPlayback()
+        forceClearVoiceTxSlot()
+        mdc1200Decoder.reset()
+        mdc600Decoder.reset()
         audioEngine?.stop()
         syncTxStateToUi()
+        _uiState.value = _uiState.value.copy(
+            linkState = LinkState.DISCONNECTED,
+            reconnectAttempt = 0,
+            reconnectNextDelaySec = 0,
+            reconnectStatusText = null
+        )
         val active = transport
         val activeKind = _uiState.value.transportKind
         disconnectJob?.cancel()
@@ -688,8 +1153,13 @@ class RadioSessionCoordinator(
      * 确保进程被系统销毁前把 TOKEN_REMOVE + DISCONNECT UDP 包发给电台。
      */
     fun disconnectBlocking(timeoutMs: Long = 500L) {
+        userRequestedDisconnect = true
+        wasReadyInSession = false
+        cancelReconnectInternal(clearUserFlag = false)
         scannerEngine.onConnectionLost()
         swrSweepEngine.onConnectionLost()
+        deltaFScanEngine.setLinkConnected(false)
+        stopSentinelInternal("阻塞断开")
         disconnectJob?.cancel()
         disconnectJob = null
         stopHoldRepeatTicker()
@@ -703,6 +1173,8 @@ class RadioSessionCoordinator(
         scopeSubscribedToRadio = false
         hardwarePtt.resetPressedState()
         txController.onLinkLost()
+        abortTailPlayback()
+        forceClearVoiceTxSlot()
         audioEngine?.stop()
         val active = transport
         val activeKind = _uiState.value.transportKind
@@ -995,7 +1467,11 @@ class RadioSessionCoordinator(
         showMeters: Boolean = _uiState.value.showMeters,
         showScope: Boolean = _uiState.value.showScope,
         showFunctionsAndLevels: Boolean = _uiState.value.showFunctionsAndLevels,
-        showTouchPtt: Boolean = _uiState.value.showTouchPtt
+        showTouchPtt: Boolean = _uiState.value.showTouchPtt,
+        showQuickScan: Boolean = _uiState.value.showQuickScan,
+        showQuickPeak: Boolean = _uiState.value.showQuickPeak,
+        showQuickReplay: Boolean = _uiState.value.showQuickReplay,
+        showQuickVoiceSlots: Boolean = _uiState.value.showQuickVoiceSlots
     ) {
         val prev = _uiState.value
         val metersRestored = !prev.showMeters && showMeters
@@ -1003,7 +1479,11 @@ class RadioSessionCoordinator(
             showMeters = showMeters,
             showScope = showScope,
             showFunctionsAndLevels = showFunctionsAndLevels,
-            showTouchPtt = showTouchPtt
+            showTouchPtt = showTouchPtt,
+            showQuickScan = showQuickScan,
+            showQuickPeak = showQuickPeak,
+            showQuickReplay = showQuickReplay,
+            showQuickVoiceSlots = showQuickVoiceSlots
         )
         if (metersRestored) {
             meterPoller.reset()
@@ -1033,6 +1513,24 @@ class RadioSessionCoordinator(
         if (_uiState.value.showMainStatusBar == enabled) return
         _uiState.value = _uiState.value.copy(showMainStatusBar = enabled)
         onShowMainStatusBarChanged?.invoke(enabled)
+    }
+
+    fun setShowExpPerfMonitor(enabled: Boolean) {
+        if (_uiState.value.showExpPerfMonitor == enabled) return
+        _uiState.value = _uiState.value.copy(showExpPerfMonitor = enabled)
+        onShowExpPerfMonitorChanged?.invoke(enabled)
+    }
+
+    fun setStickyFreqBar(enabled: Boolean) {
+        if (_uiState.value.stickyFreqBar == enabled) return
+        _uiState.value = _uiState.value.copy(stickyFreqBar = enabled)
+        onStickyFreqBarChanged?.invoke(enabled)
+    }
+
+    fun setControlsItemVisibility(vis: ControlsItemVisibility) {
+        if (_uiState.value.controlsVisibility == vis) return
+        _uiState.value = _uiState.value.copy(controlsVisibility = vis)
+        onControlsVisibilityChanged?.invoke(vis)
     }
 
     fun applyPerfSettings(lowPerformanceMode: Boolean, scopeFps: Int) {
@@ -1068,7 +1566,10 @@ class RadioSessionCoordinator(
             }
         } else {
             swrSweepEngine.cancel()
-            scopeAssembler.reset()
+            // Wi-Fi 哨兵激活时息屏必须保持 27 11 不断流，严禁重置 scopeAssembler
+            if (!_uiState.value.sentinelEnabled) {
+                scopeAssembler.reset()
+            }
         }
         syncScopeSubscriptionIfNeeded()
     }
@@ -1128,6 +1629,11 @@ class RadioSessionCoordinator(
             CustomKeyAction.NEXT_FAVORITE_CHANNEL -> if (!isRepeat) nextFavoriteChannel()
             CustomKeyAction.REPLAY_RECENT_15S -> if (!isRepeat) replayRecentSeconds(15)
             CustomKeyAction.TOGGLE_QSO_RECORDING -> if (!isRepeat) toggleQsoRecording()
+            CustomKeyAction.PEAK_JUMP_MAX -> if (!isRepeat) jumpToMaxPeak()
+            CustomKeyAction.PEAK_NEXT -> if (!isRepeat) jumpToNextPeak()
+            CustomKeyAction.IGNORE_CURRENT_PEAK -> if (!isRepeat) ignoreCurrentPeak()
+            CustomKeyAction.TOGGLE_SENTINEL -> if (!isRepeat) toggleSentinel()
+            CustomKeyAction.TOGGLE_DF_SCAN -> if (!isRepeat) toggleDeltaFScan()
             CustomKeyAction.TX_AUDIO_SLOT_1,
             CustomKeyAction.TX_AUDIO_SLOT_2,
             CustomKeyAction.TX_AUDIO_SLOT_3,
@@ -1255,10 +1761,40 @@ class RadioSessionCoordinator(
     fun triggerVoiceTxSlot(slotIndex: Int): PttRequestResult {
         val idx = slotIndex.coerceIn(1, AppSettingsStore.TX_AUDIO_SLOT_COUNT)
         val state = _uiState.value
-        if (state.activeVoiceTxSlot != null) {
-            // 语音发射过程中再次按同一实体键（或任意语音键）立即停发并还原音源
-            onPttReleased()
-            return PttRequestResult.REFUSED_ABORTED
+        val activeSlot = state.activeVoiceTxSlot
+        val tailPlaying = synchronized(txTailLock) { txTailPlaying }
+        // 若正在播放松手尾音时再次点击：
+        // - 语音槽位发射中：立即中止尾音并停发归位，禁止切回"采麦"误重开文件源
+        // - 普通麦克风发射中：立即取消尾音无缝切回实时采麦，TxController 保持发射不断连
+        if (tailPlaying) {
+            if (activeSlot != null) {
+                emitLog("[语音槽位] 尾音期间手动中断 T$activeSlot，立即停发并归位")
+                abortTailPlayback()
+                releasePttImmediate()
+                return PttRequestResult.REFUSED_ABORTED
+            }
+            cancelTailAndResumeMicInternal()
+            syncTxStateToUi()
+            return PttRequestResult.ALREADY_TRANSMITTING
+        }
+        if (activeSlot != null) {
+            val txState = txController.state
+            if (txState is TxState.Idle || txState is TxState.Aborted) {
+                emitLog("[语音槽位] 检测到 T$activeSlot 残留状态（$txState），已强制归位")
+                forceClearVoiceTxSlot()
+                syncTxStateToUi()
+                return PttRequestResult.REFUSED_ABORTED
+            }
+            if (idx == activeSlot) {
+                // 边界保护 2：正常播放中再次点击当前正在发射的同一槽位，直接主动停发并归位（不进尾音）
+                emitLog("[语音槽位] 手动停发 T$activeSlot 并归位")
+                releasePttImmediate()
+                return PttRequestResult.REFUSED_ABORTED
+            }
+            val msg = "当前正在发射 T$activeSlot，请先停止后再触发 T$idx"
+            emitLog("[语音槽位] $msg")
+            onLearnFeedback?.invoke(msg)
+            return PttRequestResult.ALREADY_TRANSMITTING
         }
         if (state.linkState != LinkState.READY) {
             val msg = "未连接电台，无法语音发射 T$idx"
@@ -1267,11 +1803,23 @@ class RadioSessionCoordinator(
             return PttRequestResult.REFUSED_NO_LINK
         }
         if (!state.capabilities.audio) {
-            val msg = "蓝牙仅控制模式不支持语音发射 T$idx"
-            emitLog("[语音槽位] $msg")
-            onLearnFeedback?.invoke(msg)
-            return PttRequestResult.REFUSED_NO_LINK
+            if (!supportsBluetoothVoice) {
+                val msg = "蓝牙仅控制模式不支持语音发射 T$idx"
+                emitLog("[语音槽位] $msg")
+                onLearnFeedback?.invoke(msg)
+                return PttRequestResult.REFUSED_NO_LINK
+            }
+            if (!supportsBluetoothLocalFileTx) {
+                val msg = "蓝牙 HFP 麦发话已解禁，但本地文件槽注入 HFP 需先完成混音器探测"
+                emitLog("[语音槽位] $msg")
+                onLearnFeedback?.invoke(msg)
+                return PttRequestResult.REFUSED_ABORTED
+            }
         }
+        scannerEngine.onPttPressed()
+        deltaFScanEngine.onPttPressed()
+        swrSweepEngine.cancel()
+        stopSentinelInternal("语音槽位发射")
         val slot = state.txAudioSlots.firstOrNull { it.slotIndex == idx }
         if (slot == null || !slot.isBound()) {
             val msg = "槽位 T$idx 未绑定音频文件，请在功能设置中选择"
@@ -1280,45 +1828,138 @@ class RadioSessionCoordinator(
             return PttRequestResult.REFUSED_ABORTED
         }
 
-        savedVoiceTxRestoreMode = state.txAudioSourceMode
-        val tempState = state.copy(
-            txAudioSourceMode = TxAudioSourceKind.LOCAL_AUDIO_FILE,
-            activeVoiceTxSlot = idx
-        )
-        _uiState.value = tempState
-        onTxAudioSourceChanged?.invoke(tempState)
-
-        val result = txController.onPttPressed(PttSource.HARDWARE_KEY)
-        if (result == PttRequestResult.STARTED) {
-            val ch = transport as? PttCommandChannel
-            if (ch != null) {
-                txController.drainCommands().forEach { ch.dispatch(it) }
+        if (!state.capabilities.audio && supportsBluetoothVoice && supportsBluetoothLocalFileTx) {
+            val uri = slot.uri
+            val starter = onStartBluetoothLocalFileTx
+            if (uri.isNullOrBlank() || starter == null) {
+                val msg = if (uri.isNullOrBlank()) "槽位 T$idx URI 为空，无法发射" else "蓝牙本地注入器未注册"
+                emitLog("[IC705_BT_TX] $msg")
+                onLearnFeedback?.invoke(msg)
+                return PttRequestResult.REFUSED_ABORTED
             }
-            emitLog("[语音槽位] 一键发射 T$idx：${slot.shortLabel()}")
-            syncTxStateToUi()
-        } else {
-            restoreVoiceTxSourceIfNeeded()
-            emitLog("[语音槽位] 发射被拒绝：$result")
+            val sessionId = synchronized(voiceTxLock) { ++voiceTxSessionSeq }
+            emitLog("[IC705_BT_TX] 准备蓝牙注入 T$idx（先解码与切换混音器，再进 PTT）")
+            starter.invoke(
+                uri,
+                state.txBridgeGainDb,
+                {
+                    kotlinx.coroutines.withContext(scope.coroutineContext) {
+                        val cur = _uiState.value
+                        if (cur.linkState != LinkState.READY || cur.activeVoiceTxSlot != null) {
+                            return@withContext false
+                        }
+                        if (savedVoiceTxRestoreMode == null) {
+                            savedVoiceTxRestoreMode = cur.txAudioSourceMode
+                        }
+                        activeVoiceTxSessionId = sessionId
+                        voiceTxStarting = true
+                        try {
+                            val tempState = cur.copy(
+                                txAudioSourceMode = TxAudioSourceKind.LOCAL_AUDIO_FILE,
+                                activeVoiceTxSlot = idx,
+                                activeVoiceTxSessionId = sessionId
+                            )
+                            _uiState.value = tempState
+                            onTxAudioSourceChanged?.invoke(tempState)
+                            val pttResult = txController.onPttPressed(PttSource.HARDWARE_KEY)
+                            if (pttResult == PttRequestResult.STARTED) {
+                                val ch = transport as? PttCommandChannel
+                                ch?.let { txController.drainCommands().forEach { cmd -> it.dispatch(cmd) } }
+                                emitLog("[语音槽位] 蓝牙一键发射 T$idx：${slot.shortLabel()}")
+                                true
+                            } else {
+                                forceClearVoiceTxSlot()
+                                emitLog("[语音槽位] 蓝牙发射被拒绝：$pttResult")
+                                false
+                            }
+                        } finally {
+                            voiceTxStarting = false
+                            syncTxStateToUi()
+                        }
+                    }
+                },
+                { errorMessage ->
+                    scope.launch {
+                        if (!errorMessage.isNullOrBlank()) {
+                            onLearnFeedback?.invoke(errorMessage)
+                        }
+                        onVoiceTxPlaybackEnded(sessionId)
+                    }
+                }
+            )
+            return PttRequestResult.STARTED
+        }
+
+        if (savedVoiceTxRestoreMode == null) {
+            savedVoiceTxRestoreMode = state.txAudioSourceMode
+        }
+        val sessionId = synchronized(voiceTxLock) { ++voiceTxSessionSeq }
+        activeVoiceTxSessionId = sessionId
+        voiceTxStarting = true
+        return try {
+            val tempState = state.copy(
+                txAudioSourceMode = TxAudioSourceKind.LOCAL_AUDIO_FILE,
+                activeVoiceTxSlot = idx,
+                activeVoiceTxSessionId = sessionId
+            )
+            _uiState.value = tempState
+            onTxAudioSourceChanged?.invoke(tempState)
+
+            val result = txController.onPttPressed(PttSource.HARDWARE_KEY)
+            if (result == PttRequestResult.STARTED) {
+                val ch = transport as? PttCommandChannel
+                if (ch != null) {
+                    txController.drainCommands().forEach { ch.dispatch(it) }
+                }
+                emitLog("[语音槽位] 一键发射 T$idx：${slot.shortLabel()}")
+            } else {
+                forceClearVoiceTxSlot()
+                emitLog("[语音槽位] 发射被拒绝：$result")
+            }
+            result
+        } finally {
+            voiceTxStarting = false
             syncTxStateToUi()
         }
-        return result
     }
 
-    fun onVoiceTxPlaybackEnded() {
-        if (_uiState.value.activeVoiceTxSlot == null) return
-        emitLog("[语音槽位] T${_uiState.value.activeVoiceTxSlot} 播完自动停发并还原音源")
+    fun onVoiceTxPlaybackEnded(sessionId: Long? = null) {
+        val activeSlot = _uiState.value.activeVoiceTxSlot ?: return
+        val currentSession = activeVoiceTxSessionId
+        if (sessionId != null && sessionId != currentSession) {
+            emitLog("[语音槽位] 忽略过期播完回调（T$activeSlot, cb=$sessionId, cur=$currentSession）")
+            return
+        }
+        emitLog("[语音槽位] T$activeSlot 播完自动停发并还原音源")
         onPttReleased()
     }
 
-    private fun restoreVoiceTxSourceIfNeeded() {
-        val restore = savedVoiceTxRestoreMode ?: return
+    fun onVoiceTxSourceTerminated(reason: String) {
+        val activeSlot = _uiState.value.activeVoiceTxSlot ?: return
+        emitLog("[语音槽位] T$activeSlot 音频源异常退出（$reason），自动停发并归位")
+        onLearnFeedback?.invoke("T$activeSlot 音频异常，已停发：$reason")
+        abortTailPlayback()
+        releasePttImmediate()
+    }
+
+    private fun forceClearVoiceTxSlot() {
+        val restore = savedVoiceTxRestoreMode
         savedVoiceTxRestoreMode = null
-        val next = _uiState.value.copy(
-            txAudioSourceMode = restore,
-            activeVoiceTxSlot = null
+        activeVoiceTxSessionId = 0L
+        val cur = _uiState.value
+        val targetMode = restore ?: cur.txAudioSourceMode
+        if (cur.activeVoiceTxSlot == null && cur.activeVoiceTxSessionId == 0L && cur.txAudioSourceMode == targetMode) {
+            return
+        }
+        val next = cur.copy(
+            txAudioSourceMode = targetMode,
+            activeVoiceTxSlot = null,
+            activeVoiceTxSessionId = 0L
         )
         _uiState.value = next
-        onTxAudioSourceChanged?.invoke(next)
+        if (restore != null || cur.activeVoiceTxSlot != null) {
+            onTxAudioSourceChanged?.invoke(next)
+        }
     }
 
     fun setTxAudioSourceMode(mode: TxAudioSourceKind): Boolean {
@@ -1389,12 +2030,33 @@ class RadioSessionCoordinator(
 
     fun onPttPressed(source: PttSource = PttSource.PTT_BUTTON): PttRequestResult {
         scannerEngine.onPttPressed()
+        deltaFScanEngine.onPttPressed()
         swrSweepEngine.cancel()
+        stopSentinelAutoRecordingIfActive()
         audioEngine?.replayController?.onPttPressed()
         val state = _uiState.value
+        // 若正在播放松手尾音时用户再次按下 PTT：
+        // - 语音槽位发射中：立即中止尾音并停发归位，禁止误重开文件源
+        // - 普通麦克风发射中：立即取消尾音无缝切回实时采麦，TxController 保持发射不断连
+        if (synchronized(txTailLock) { txTailPlaying }) {
+            if (state.activeVoiceTxSlot != null) {
+                emitLog("[语音槽位] 尾音期间按下主 PTT，立即停发 T${state.activeVoiceTxSlot} 并归位")
+                abortTailPlayback()
+                releasePttImmediate()
+                return PttRequestResult.REFUSED_ABORTED
+            }
+            cancelTailAndResumeMicInternal()
+            syncTxStateToUi()
+            return PttRequestResult.ALREADY_TRANSMITTING
+        }
         if (state.activeVoiceTxSlot != null) {
-            // T1-T6 语音发射期间按主 PTT 键立即中断停发并还原音源
-            onPttReleased()
+            // T1-T6 语音发射期间按主 PTT 键立即中断停发并还原音源（脏状态则直接强制清槽）
+            if (txController.state is TxState.Idle || txController.state is TxState.Aborted) {
+                forceClearVoiceTxSlot()
+                syncTxStateToUi()
+            } else {
+                releasePttImmediate()
+            }
             return PttRequestResult.REFUSED_ABORTED
         }
         if (state.capabilities.audio) {
@@ -1448,16 +2110,205 @@ class RadioSessionCoordinator(
     }
 
     fun onPttReleased() {
+        onStopBluetoothLocalFileTx?.invoke()
         scannerEngine.onPttReleased()
+        deltaFScanEngine.onPttReleased()
         audioEngine?.replayController?.onPttReleased()
+
+        // 仅在正常 Wi-Fi 发射态且开启松手尾音时，先播完预缓存 480B 尾音帧再调用 txController.onPttReleased()
+        if (tryBeginPostTailBeforeRelease()) {
+            return
+        }
+        releasePttImmediate()
+    }
+
+    private fun releasePttImmediate() {
         txController.onPttReleased()
         // 稳妥低延迟：第一时间派发 CI-V 停发指令，不被音频停止阻塞
         val ch = transport as? PttCommandChannel
         if (ch != null) {
             txController.drainCommands().forEach { ch.dispatch(it) }
         }
-        restoreVoiceTxSourceIfNeeded()
+        restoreVoiceTxSlotOnRelease()
         syncTxStateToUi()
+    }
+
+    private fun restoreVoiceTxSlotOnRelease() {
+        forceClearVoiceTxSlot()
+    }
+
+    private fun isWifiAudioTxTailEligible(): Boolean {
+        val st = _uiState.value
+        return st.txTailPrefs.enabled &&
+            st.capabilities.audio &&
+            st.transportKind == TransportKind.WIFI_UDP &&
+            audioEngine != null
+    }
+
+    private fun providePreIdFrames(): List<ByteArray> {
+        if (!isWifiAudioTxTailEligible()) return emptyList()
+        val timing = TxTailTiming.fromId(_uiState.value.txTailPrefs.timingId)
+        if (timing != TxTailTiming.PRE_ID && timing != TxTailTiming.BOTH) return emptyList()
+        return txTailAudioCache.getPreFrames()
+    }
+
+    private fun tryBeginPostTailBeforeRelease(): Boolean {
+        if (!txController.isTransmitting) return false
+        if (!isWifiAudioTxTailEligible()) return false
+        val timing = TxTailTiming.fromId(_uiState.value.txTailPrefs.timingId)
+        if (timing != TxTailTiming.POST_ID && timing != TxTailTiming.BOTH) return false
+        val frames = txTailAudioCache.getPostFrames()
+        if (frames.isEmpty()) return false
+        val engine = audioEngine ?: return false
+
+        synchronized(txTailLock) {
+            if (txTailPlaying) return true
+            txTailPlaying = true
+        }
+        val started = engine.startTailFrames(frames) {
+            finishTailAndReleasePtt()
+        }
+        if (!started) {
+            synchronized(txTailLock) { txTailPlaying = false }
+            return false
+        }
+        _uiState.value = _uiState.value.copy(txTailPlaying = true)
+        txTailTimeoutJob?.cancel()
+        val totalTailFrames = frames.size + HalfDuplexAudioEngine.TX_TAIL_DRAIN_FRAMES
+        val dynamicTimeoutMs = maxOf(TX_TAIL_HARD_TIMEOUT_MS, totalTailFrames * 20L + 900L)
+            .coerceAtMost(TX_TAIL_MAX_HARD_TIMEOUT_MS)
+        txTailTimeoutJob = scope.launch {
+            delay(dynamicTimeoutMs)
+            finishTailAndReleasePtt()
+        }
+        return true
+    }
+
+    private fun finishTailAndReleasePtt() {
+        val shouldRelease = synchronized(txTailLock) {
+            if (!txTailPlaying) return
+            txTailPlaying = false
+            txTailTimeoutJob?.cancel()
+            txTailTimeoutJob = null
+            true
+        }
+        if (shouldRelease) {
+            _uiState.value = _uiState.value.copy(txTailPlaying = false)
+            releasePttImmediate()
+        }
+    }
+
+    private fun cancelTailAndResumeMicInternal() {
+        synchronized(txTailLock) {
+            if (!txTailPlaying) return
+            txTailPlaying = false
+            txTailTimeoutJob?.cancel()
+            txTailTimeoutJob = null
+        }
+        audioEngine?.cancelTailAndResumeMic()
+        _uiState.value = _uiState.value.copy(txTailPlaying = false)
+    }
+
+    private fun abortTailPlayback() {
+        val wasPlaying = synchronized(txTailLock) {
+            val prev = txTailPlaying
+            txTailPlaying = false
+            txTailTimeoutJob?.cancel()
+            txTailTimeoutJob = null
+            prev
+        }
+        if (wasPlaying) {
+            audioEngine?.cancelTailFrames()
+            _uiState.value = _uiState.value.copy(txTailPlaying = false)
+        }
+    }
+
+    fun setTxTailPrefs(prefs: TxTailPrefs, persist: Boolean = true) {
+        val normalized = prefs.copy(
+            mdcUnitIdHex = prefs.mdcUnitIdHex.trim().uppercase().ifEmpty { "1234" },
+            mdcDurationMs = prefs.mdcDurationMs.coerceIn(170, 450),
+            pretimeMs = prefs.pretimeMs.coerceIn(0, 500),
+            preambleBytes = prefs.preambleBytes.coerceIn(0, 40),
+            packetCount = prefs.packetCount.coerceIn(1, 2),
+            postHoldMs = prefs.postHoldMs.coerceIn(40, 200),
+            dtmfCode = prefs.dtmfCode.trim().uppercase().ifEmpty { "1234" },
+            fiveToneCode = prefs.fiveToneCode.trim().ifEmpty { "12345" },
+            callsign = prefs.callsign.trim().uppercase().ifEmpty { "73" },
+            cwWpm = prefs.cwWpm.coerceIn(22, 32),
+            levelPercent = prefs.levelPercent.coerceIn(20, 90)
+        )
+        _uiState.value = _uiState.value.copy(txTailPrefs = normalized)
+        rebuildTxTailFrames(normalized)
+        if (persist) {
+            onTxTailPrefsChanged?.invoke(normalized)
+        }
+    }
+
+    fun rebuildTxTailFrames(prefs: TxTailPrefs = _uiState.value.txTailPrefs) {
+        val mode = TxTailMode.fromId(prefs.modeId)
+        val tone = ClassicTailTone.fromId(prefs.classicToneId)
+        val standard = SignalingStandard.fromId(prefs.signalingStandardId)
+        val timing = MdcTimingParams(
+            pretimeMs = prefs.pretimeMs,
+            preambleBytes = prefs.preambleBytes,
+            packetCount = prefs.packetCount,
+            postHoldMs = prefs.postHoldMs
+        )
+        val validUnitId = runCatching { Mdc1200Encoder.normalizeUnitId(prefs.mdcUnitIdHex) }
+            .getOrDefault("1234")
+        runCatching {
+            txTailAudioCache.buildFrames(
+                mode = mode,
+                mdcUnitIdHex = validUnitId,
+                classicTone = tone,
+                callsign = prefs.callsign,
+                levelPercent = prefs.levelPercent,
+                isPostId = true,
+                mdcDurationMs = prefs.mdcDurationMs,
+                signalingStandard = standard,
+                timing = timing,
+                dtmfCode = prefs.dtmfCode,
+                fiveToneCode = prefs.fiveToneCode,
+                cwWpm = prefs.cwWpm,
+                useCpsTiming = true
+            )
+        }
+    }
+
+    fun previewTxTail(): Boolean {
+        if (txController.state !is TxState.Idle || txController.shouldMuteSpeaker || txTailPlaying) {
+            return false
+        }
+        val engine = audioEngine ?: return false
+        rebuildTxTailFrames(_uiState.value.txTailPrefs)
+        val frames = txTailAudioCache.getPostFrames().ifEmpty { txTailAudioCache.getPreFrames() }
+        return engine.playLocalPreviewFrames(frames)
+    }
+
+    private fun handleRxPcmForMdc1200(pcm: ByteArray) {
+        val st = _uiState.value
+        if (!st.txTailPrefs.rxDecodeEnabled || st.transportKind != TransportKind.WIFI_UDP) return
+        val packets1200 = mdc1200Decoder.feedPcm16Le(pcm)
+        val packets600 = mdc600Decoder.feedPcm16Le(pcm)
+        if (packets1200.isEmpty() && packets600.isEmpty()) return
+        for (pkt in packets1200) {
+            emitLog("[MDC1200] ${pkt.formatBadge()}")
+            val current = _uiState.value
+            val updated = (listOf(pkt) + current.recentMdc1200Packets).take(MAX_RECENT_MDC_PACKETS)
+            _uiState.value = current.copy(
+                lastMdc1200Packet = pkt,
+                recentMdc1200Packets = updated
+            )
+        }
+        for (pkt in packets600) {
+            emitLog("[MDC600] ${pkt.formatBadge()}")
+            val current = _uiState.value
+            val updated = (listOf(pkt) + current.recentMdc1200Packets).take(MAX_RECENT_MDC_PACKETS)
+            _uiState.value = current.copy(
+                lastMdc1200Packet = pkt,
+                recentMdc1200Packets = updated
+            )
+        }
     }
 
     fun acknowledgeOffAlarm() {
@@ -1470,8 +2321,22 @@ class RadioSessionCoordinator(
     fun setFrequency(hz: Long) {
         if (hz !in 30_000L..470_000_000L) return
         scannerEngine.onManualFrequencyChanged(hz)
-        _uiState.value = _uiState.value.copy(frequencyHz = hz)
+        val prev = _uiState.value
+        if (prev.sentinelEnabled) {
+            val bwHalf = SpectrumPeakDetector.modeBandwidthHalfHz(prev.mode)
+            manualOverrideUntilMs = clock() + MANUAL_OVERRIDE_YIELD_MS
+            sentinelJumpInFlight.set(false)
+            if (prev.frequencyHz == null || kotlin.math.abs(hz - prev.frequencyHz) > bwHalf) {
+                sentinelEngine.squelchHolding = false
+                _uiState.value = prev.copy(frequencyHz = hz, sentinelSquelchHolding = false)
+            } else {
+                _uiState.value = prev.copy(frequencyHz = hz)
+            }
+        } else {
+            _uiState.value = prev.copy(frequencyHz = hz)
+        }
         sendCiv(CivCommands.setFrequency(hz, to = targetCivAddress))
+        maybeRecenterPlanAEdge4(hz, sweepOutOfRange = false)
     }
 
     fun stepFrequency(deltaHz: Long) {
@@ -1676,6 +2541,9 @@ class RadioSessionCoordinator(
             CivCommands.FUNC_NR -> !cur.nr
             CivCommands.FUNC_ANF -> !cur.anf
             CivCommands.FUNC_COMP -> !cur.comp
+            CivCommands.FUNC_VOX -> !cur.vox
+            CivCommands.FUNC_MONITOR -> !cur.monitor
+            CivCommands.FUNC_DIAL_LOCK -> !cur.dialLock
             else -> return
         }
         _uiState.value = when (sub) {
@@ -1684,9 +2552,18 @@ class RadioSessionCoordinator(
             CivCommands.FUNC_NR -> cur.copy(nr = next)
             CivCommands.FUNC_ANF -> cur.copy(anf = next)
             CivCommands.FUNC_COMP -> cur.copy(comp = next)
+            CivCommands.FUNC_VOX -> cur.copy(vox = next)
+            CivCommands.FUNC_MONITOR -> cur.copy(monitor = next)
+            CivCommands.FUNC_DIAL_LOCK -> cur.copy(dialLock = next)
             else -> cur
         }
         sendCiv(CivCommands.setFunction(sub, if (next) 1 else 0, to = targetCivAddress))
+    }
+
+    fun cycleAgcMode() {
+        val next = _uiState.value.agcMode.next()
+        _uiState.value = _uiState.value.copy(agcMode = next)
+        sendCiv(CivCommands.setAgcMode(next, to = targetCivAddress))
     }
 
     fun cycleAttenuator() {
@@ -1701,6 +2578,10 @@ class RadioSessionCoordinator(
         _uiState.value = _uiState.value.copy(scopeEnabled = next)
         if (!next) {
             scopeAssembler.reset()
+            lastScopeOutOfRange = false
+            if (!_uiState.value.sentinelEnabled) {
+                restoreCachedScopeModeIfNeeded(sendToRadio = true)
+            }
         }
         syncScopeSubscriptionIfNeeded()
     }
@@ -1711,11 +2592,10 @@ class RadioSessionCoordinator(
             return
         }
         val state = _uiState.value
-        val desired = uiForeground &&
-            active.state.value == LinkState.READY &&
+        val activeSentinel = state.sentinelEnabled && active.capabilities.scope
+        val desired = active.state.value == LinkState.READY &&
             active.capabilities.scope &&
-            state.scopeEnabled &&
-            state.showScope
+            ((uiForeground && state.scopeEnabled && state.showScope) || activeSentinel)
         if (desired == scopeSubscribedToRadio) return
         scopeSubscribedToRadio = desired
         val addr = targetCivAddress
@@ -1727,9 +2607,100 @@ class RadioSessionCoordinator(
 
     fun toggleScopeMode() {
         if (!_uiState.value.capabilities.scope) return
-        val next = if (_uiState.value.scopeMode == ScopeMode.CENTER) ScopeMode.FIXED else ScopeMode.CENTER
-        _uiState.value = _uiState.value.copy(scopeMode = next)
-        sendCiv(CivCommands.setScopeMode(next == ScopeMode.CENTER, to = targetCivAddress))
+        cachedScopeModeBeforeAutoScrollF = null
+        peakWindowSessionActive = false
+        activePlanAEdge4Window = null
+        val next = when (_uiState.value.scopeMode) {
+            ScopeMode.CENTER -> ScopeMode.FIXED
+            ScopeMode.FIXED -> ScopeMode.SCROLL_F
+            ScopeMode.SCROLL_F -> ScopeMode.SCROLL_C
+            ScopeMode.SCROLL_C -> ScopeMode.CENTER
+        }
+        setScopeModeInternal(next, sendToRadio = true)
+    }
+
+    private fun setScopeModeInternal(mode: ScopeMode, sendToRadio: Boolean = true) {
+        if (_uiState.value.scopeMode != mode) {
+            _uiState.value = _uiState.value.copy(scopeMode = mode)
+        }
+        if (sendToRadio) {
+            lastScopeModeCommandMs = clock()
+            sendCiv(CivCommands.setScopeMode(mode, to = targetCivAddress))
+        }
+    }
+
+    private fun ensureScrollFForPeakOrSentinelIfNeeded(forceReapply: Boolean = false) {
+        val s = _uiState.value
+        if (!s.capabilities.scope) return
+        if (s.peakWindowStrategy == PeakWindowStrategy.PLAN_A_FIX_EDGE_4) {
+            if (!forceReapply && peakWindowSessionActive && activePlanAEdge4Window != null) return
+            if (cachedScopeModeBeforeAutoScrollF == null) {
+                cachedScopeModeBeforeAutoScrollF = s.scopeMode
+            }
+            peakWindowSessionActive = true
+            val vfo = s.frequencyHz ?: 0L
+            programPlanAEdge4Window(vfo)
+            return
+        }
+
+        peakWindowSessionActive = true
+        val needSwitch = forceReapply ||
+            s.scopeMode == ScopeMode.CENTER ||
+            (s.scopeMode == ScopeMode.FIXED && lastScopeOutOfRange)
+        if (!needSwitch) return
+        if (cachedScopeModeBeforeAutoScrollF == null) {
+            cachedScopeModeBeforeAutoScrollF = s.scopeMode
+        }
+        setScopeModeInternal(ScopeMode.SCROLL_F, sendToRadio = true)
+        emitLog("[频谱] 寻峰/哨兵自动切至 SCROLL-F（已缓存原模式 ${cachedScopeModeBeforeAutoScrollF?.shortLabel}）")
+    }
+
+    private fun programPlanAEdge4Window(vfoHz: Long) {
+        val planned = ScopeFixedEdgePlanner.planEdge4(vfoHz)
+        if (planned == null) {
+            emitLog("[频谱] 方案A：当前频率不在 17 段范围内，安全跳过 27 1E")
+            return
+        }
+        val addr = targetCivAddress
+        lastPlanAEdge4UpdateMs = clock()
+        activePlanAEdge4Window = planned
+        sendCiv(CivCommands.setScopeFixedEdge4(planned, to = addr))
+        sendCiv(CivCommands.setScopeEdgeNumber(4, to = addr))
+        setScopeModeInternal(ScopeMode.FIXED, sendToRadio = true)
+        emitLog("[频谱] 方案A：Edge4 已设 ${planned.lowHz / 1_000L}~${planned.highHz / 1_000L} kHz（band=${planned.bandCode}）")
+    }
+
+    private fun maybeRecenterPlanAEdge4(vfoHz: Long, sweepOutOfRange: Boolean) {
+        val s = _uiState.value
+        if (s.peakWindowStrategy != PeakWindowStrategy.PLAN_A_FIX_EDGE_4 ||
+            !peakWindowSessionActive ||
+            !s.capabilities.scope ||
+            s.linkState != LinkState.READY
+        ) {
+            return
+        }
+        val currentWindow = activePlanAEdge4Window ?: return
+        val outOfWindow = !currentWindow.contains(vfoHz)
+        if (!outOfWindow && !sweepOutOfRange) return
+        val now = clock()
+        if (now - lastPlanAEdge4UpdateMs < PLAN_A_RECENTER_THROTTLE_MS) return
+        val planned = ScopeFixedEdgePlanner.planEdge4(vfoHz) ?: return
+        if (planned.lowHz == currentWindow.lowHz && planned.highHz == currentWindow.highHz && !sweepOutOfRange) {
+            return
+        }
+        programPlanAEdge4Window(vfoHz)
+    }
+
+    private fun restoreCachedScopeModeIfNeeded(sendToRadio: Boolean = true) {
+        peakWindowSessionActive = false
+        activePlanAEdge4Window = null
+        lastPlanAEdge4UpdateMs = 0L
+        val prev = cachedScopeModeBeforeAutoScrollF ?: return
+        cachedScopeModeBeforeAutoScrollF = null
+        val s = _uiState.value
+        val canSend = sendToRadio && s.linkState == LinkState.READY && s.capabilities.scope
+        setScopeModeInternal(prev, sendToRadio = canSend)
+        emitLog("[频谱] 已恢复原模式 ${prev.shortLabel}")
     }
 
     fun cycleScopeSpan() {
@@ -1890,6 +2861,12 @@ class RadioSessionCoordinator(
         if (s.scannerState.status != ScannerStatus.IDLE) {
             scannerEngine.stop()
         }
+        if (s.deltaFScanState.status != DeltaFScanStatus.IDLE) {
+            deltaFScanEngine.stop(DeltaFStopReason.USER_STOP)
+        }
+        if (s.sentinelEnabled) {
+            stopSentinelInternal("启动 SWR 扫频")
+        }
         val safePower = powerPercent.coerceIn(1, SwrSweepConfig.HARD_MAX_POWER_PERCENT)
         val effStepHz = bandPreset?.stepHz ?: stepHz
         val effPoints = bandPreset?.pointCount ?: pointCount
@@ -1989,6 +2966,12 @@ class RadioSessionCoordinator(
         if (s.scannerState.status != ScannerStatus.IDLE) {
             scannerEngine.stop()
         }
+        if (s.deltaFScanState.status != DeltaFScanStatus.IDLE) {
+            deltaFScanEngine.stop(DeltaFStopReason.USER_STOP)
+        }
+        if (s.sentinelEnabled) {
+            stopSentinelInternal("启动 SWR 扫频")
+        }
         _uiState.value = _uiState.value.copy(favorites = updated)
         onFavoritesChanged?.invoke(updated)
     }
@@ -2023,6 +3006,12 @@ class RadioSessionCoordinator(
             emitLog("[扫频] 没有勾选参与扫描的收藏频点")
             onLearnFeedback?.invoke("请先勾选至少一个参与扫描的频点")
             return
+        }
+        if (_uiState.value.deltaFScanState.status != DeltaFScanStatus.IDLE) {
+            deltaFScanEngine.stop(DeltaFStopReason.USER_STOP)
+        }
+        if (_uiState.value.sentinelEnabled) {
+            stopSentinelInternal("启动 F1 收藏扫频")
         }
         if (scannerEngine.start(favorites)) {
             emitLog("[扫频] 开始轮询收藏频点（共 ${favorites.count { it.scanEnabled }} 个）")
@@ -2153,9 +3142,62 @@ class RadioSessionCoordinator(
                 if (channel != null) {
                     txController.drainCommands().forEach { channel.dispatch(it) }
                 }
+                checkWifiLivenessWatchdog()
                 syncTxStateToUi()
                 delay(TX_TICKER_INTERVAL_MS)
             }
+        }
+    }
+
+    /**
+     * 兜底链路活性看门狗（仅 Wi-Fi READY 态生效）：
+     * 若连续超过 4500ms 未收到任何心跳/CI-V 回包，主动踢出僵尸 transport 实例；
+     * 开启自动重连则立即进入退避重连，否则落回 DISCONNECTED 并给出明确提示。
+     */
+    private fun checkWifiLivenessWatchdog() {
+        val st = _uiState.value
+        if (st.transportKind != TransportKind.WIFI_UDP || st.linkState != LinkState.READY) return
+        val lastAt = lastLinkActivityAtMs
+        if (lastAt <= 0L) return
+        val silenceMs = clock() - lastAt
+        if (silenceMs <= WIFI_LIVENESS_WATCHDOG_MS) return
+
+        val zombie = transport
+        val lastCfg = lastConnectedConfig
+        lastLinkActivityAtMs = 0L
+        emitLog("[看门狗] 连续 ${silenceMs}ms 无心跳/CI-V 回包，主动断开僵尸连接")
+        scannerEngine.onConnectionLost()
+        swrSweepEngine.onConnectionLost()
+        deltaFScanEngine.setLinkConnected(false)
+        stopSentinelInternal("心跳超时断链")
+        scopeSubscribedToRadio = false
+        txController.onLinkLost()
+        abortTailPlayback()
+        forceClearVoiceTxSlot()
+        stopRadioPolling()
+        audioEngine?.stop()
+        collectJob?.cancel()
+        collectJob = null
+        connectJob?.cancel()
+        connectJob = null
+        if (zombie != null) {
+            if (transport === zombie) transport = null
+            scope.launch {
+                withTimeoutOrNull(1_500L) {
+                    runCatching { zombie.disconnect() }
+                }
+            }
+        }
+        if (shouldAutoReconnectOnDrop() && lastCfg != null) {
+            scheduleAutoReconnect(lastCfg)
+        } else {
+            _uiState.value = _uiState.value.copy(
+                linkState = LinkState.DISCONNECTED,
+                reconnectAttempt = 0,
+                reconnectNextDelaySec = 0,
+                reconnectStatusText = null
+            )
+            emitLog("Wi-Fi 链路已断开（心跳超时）")
         }
     }
 
@@ -2193,7 +3235,7 @@ class RadioSessionCoordinator(
             _uiState.value = _uiState.value.copy(radioCivAddress = addr)
 
             // 初始同步一次频率、模式、电平和功能开关
-            val initialQueries = listOf(
+            val initialQueries = mutableListOf(
                 CivCommands.readFrequency(to = addr),
                 CivCommands.readVfoMode(to = addr),
                 CivCommands.readLevel(CivCommands.LEVEL_AF, to = addr),
@@ -2204,23 +3246,34 @@ class RadioSessionCoordinator(
                 CivCommands.readFunction(CivCommands.FUNC_NB, to = addr),
                 CivCommands.readFunction(CivCommands.FUNC_NR, to = addr),
                 CivCommands.readFunction(CivCommands.FUNC_ANF, to = addr),
-                CivCommands.readFunction(CivCommands.FUNC_COMP, to = addr)
+                CivCommands.readFunction(CivCommands.FUNC_COMP, to = addr),
+                CivCommands.readAgcMode(to = addr),
+                CivCommands.readFunction(CivCommands.FUNC_MONITOR, to = addr),
+                CivCommands.readFunction(CivCommands.FUNC_VOX, to = addr),
+                CivCommands.readFunction(CivCommands.FUNC_DIAL_LOCK, to = addr)
             )
+            if (caps.scope) {
+                initialQueries += CivCommands.readScopeMode(to = addr)
+            }
             for (cmd in initialQueries) {
                 if (!isActive || active.state.value != LinkState.READY) return@launch
                 active.send(cmd)
-                delay(45)
+                delay(30)
             }
             syncScopeSubscriptionIfNeeded()
 
             var lastSlowPollMs = 0L
             while (isActive && active.state.value == LinkState.READY) {
                 val now = clock()
+                val sentinelActive = _uiState.value.sentinelEnabled && active.capabilities.scope
                 if (uiForeground && _uiState.value.showMeters) {
                     val sub = meterPoller.next(txController.isTransmitting, now)
                     if (sub != null) {
                         active.send(CivCommands.readMeter(sub, to = addr))
                     }
+                } else if (sentinelActive && !txController.isTransmitting) {
+                    // 息屏/后台哨兵激活时保持 15 01 静噪状态查询
+                    active.send(CivScanCommands.readNoiseSquelchStatus(to = addr))
                 }
                 if (now - lastSlowPollMs >= SLOW_POLL_INTERVAL_MS) {
                     lastSlowPollMs = now
@@ -2242,21 +3295,72 @@ class RadioSessionCoordinator(
         val sweep = scopeAssembler.offer(frame)
         if (sweep != null) {
             val s = _uiState.value
-            if (uiForeground && s.capabilities.scope && s.showScope && s.scopeEnabled) {
-                _sweeps.tryEmit(sweep)
+            if (s.capabilities.scope) {
+                lastScopeOutOfRange = sweep.outOfRange
+                if (!sweep.outOfRange) {
+                    lastScopeSweep = sweep
+                }
+                val now = clock()
+                if (s.scopeMode != sweep.mode && now - lastScopeModeCommandMs >= 400L) {
+                    _uiState.value = _uiState.value.copy(scopeMode = sweep.mode)
+                }
+                val needPeakUi = uiForeground && s.showScope && s.scopeEnabled
+                if ((needPeakUi || s.sentinelEnabled) && now - lastPeakProcessMs >= PEAK_PROCESS_INTERVAL_MS) {
+                    lastPeakProcessMs = now
+                    val bwHalfHz = SpectrumPeakDetector.modeBandwidthHalfHz(s.mode)
+                    val detectCfg = SpectrumPeakDetector.DetectConfig(
+                        minSeparationHz = bwHalfHz,
+                        stepAlignHz = SpectrumPeakDetector.FREQ_QUANTUM_HZ
+                    )
+                    sentinelEngine.excludeVfoRadiusHz = bwHalfHz
+                    val peaks = peakDetector.findPeaks(sweep, maxPeaks = 5, config = detectCfg)
+                    val summaries = ArrayList<SpectrumPeakSummary>(peaks.size)
+                    for (i in 0 until peaks.size) {
+                        val p = peaks[i]
+                        summaries += SpectrumPeakSummary(
+                            frequencyHz = SpectrumPeakDetector.quantizeFreqHz(p.frequencyHz),
+                            amplitude = p.amplitude,
+                            rawAmplitude = p.rawAmplitude
+                        )
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        spectrumPeaks = summaries,
+                        currentNoiseFloor = peakDetector.noiseFloor,
+                        ignoredPeakCount = sentinelEngine.ignoreList.activeCount(now),
+                        ignoredPeakMaxRemainingSec = sentinelEngine.ignoreList.maxRemainingSec(now)
+                    )
+                    if (s.sentinelEnabled) {
+                        handleSentinelSweep(sweep, now)
+                    }
+                }
+                if (needPeakUi) {
+                    _sweeps.tryEmit(sweep)
+                }
+                maybeRecenterPlanAEdge4(s.frequencyHz ?: sweep.centerHz, sweepOutOfRange = sweep.outOfRange)
             }
             return
         }
 
         CivReplies.frequency(frame)?.let { hz ->
             pendingFreqDeferred?.complete(hz)
-            if (_uiState.value.swrSweepState.status == SwrSweepStatus.IDLE ||
-                _uiState.value.swrSweepState.status == SwrSweepStatus.COMPLETED ||
-                _uiState.value.swrSweepState.status == SwrSweepStatus.ABORTED
+            deltaFScanEngine.onTransceiveFrequency(hz)
+            val prev = _uiState.value
+            if (prev.swrSweepState.status == SwrSweepStatus.IDLE ||
+                prev.swrSweepState.status == SwrSweepStatus.COMPLETED ||
+                prev.swrSweepState.status == SwrSweepStatus.ABORTED
             ) {
                 scannerEngine.onManualFrequencyChanged(hz)
             }
-            _uiState.value = _uiState.value.copy(frequencyHz = hz)
+            val bwHalf = SpectrumPeakDetector.modeBandwidthHalfHz(prev.mode)
+            val movedBeyondBand = prev.frequencyHz != null && kotlin.math.abs(hz - prev.frequencyHz) > bwHalf
+            if (prev.sentinelEnabled && movedBeyondBand && !sentinelJumpInFlight.get()) {
+                manualOverrideUntilMs = clock() + MANUAL_OVERRIDE_YIELD_MS
+                sentinelEngine.squelchHolding = false
+                _uiState.value = prev.copy(frequencyHz = hz, sentinelSquelchHolding = false)
+            } else {
+                _uiState.value = prev.copy(frequencyHz = hz)
+            }
+            maybeRecenterPlanAEdge4(hz, sweepOutOfRange = false)
             return
         }
         CivReplies.vfoMode(frame)?.let { vfo ->
@@ -2270,6 +3374,10 @@ class RadioSessionCoordinator(
         }
         CivReplies.mode(frame)?.let { m ->
             _uiState.value = _uiState.value.copy(mode = m)
+            return
+        }
+        CivReplies.scopeMode(frame)?.let { mode ->
+            _uiState.value = _uiState.value.copy(scopeMode = mode)
             return
         }
         CivReplies.level(frame)?.let { level ->
@@ -2287,6 +3395,32 @@ class RadioSessionCoordinator(
         }
         CivReplies.squelchOpen(frame)?.let { open ->
             pendingSquelchDeferred?.complete(open)
+            val wasHolding = _uiState.value.sentinelSquelchHolding
+            sentinelEngine.squelchHolding = open
+            if (wasHolding != open) {
+                _uiState.value = _uiState.value.copy(sentinelSquelchHolding = open)
+            }
+            // 静噪从打开变为闭合时，清零冷却并立即复用最新缓存扫频恢复巡航跳频
+            if (wasHolding && !open && _uiState.value.sentinelEnabled && _uiState.value.sentinelAutoJumpEnabled) {
+                sentinelEngine.clearJumpCooldown()
+                lastSentinelJumpDispatchedMs = 0L
+                lastScopeSweep?.let { cached ->
+                    handleSentinelSweep(cached, clock())
+                }
+            }
+            return
+        }
+        CivScanCommands.parseSquelchStatus(frame, CivScanCommands.SUB_TONE_SQUELCH)?.let { open ->
+            pendingToneSquelchDeferred?.complete(open)
+            return
+        }
+        if (CivReplies.isAck(frame)) {
+            pendingScanAckDeferred?.complete(true)
+            return
+        }
+        if (frame.command == 0xFA) {
+            pendingScanAckDeferred?.complete(false)
+            emitLog("[CI-V NG] 电台拒绝指令 (FA) from=0x%02X".format(frame.from))
             return
         }
         CivReplies.meter(frame)?.let { m ->
@@ -2313,6 +3447,10 @@ class RadioSessionCoordinator(
                 CivCommands.FUNC_NR -> _uiState.value.copy(nr = on)
                 CivCommands.FUNC_ANF -> _uiState.value.copy(anf = on)
                 CivCommands.FUNC_COMP -> _uiState.value.copy(comp = on)
+                CivCommands.FUNC_AGC -> AgcMode.fromWire(value)?.let { _uiState.value.copy(agcMode = it) } ?: _uiState.value
+                CivCommands.FUNC_MONITOR -> _uiState.value.copy(monitor = on)
+                CivCommands.FUNC_VOX -> _uiState.value.copy(vox = on)
+                CivCommands.FUNC_DIAL_LOCK -> _uiState.value.copy(dialLock = on)
                 CivCommands.FUNC_TONE -> if (on) _uiState.value.copy(toneMode = ToneMode.TONE)
                 else if (_uiState.value.toneMode == ToneMode.TONE) _uiState.value.copy(toneMode = ToneMode.OFF)
                 else _uiState.value
@@ -2386,6 +3524,430 @@ class RadioSessionCoordinator(
         }
     }
 
+    // ---------------- 阶段 9：频谱寻峰 / 静默哨兵 / ∂F 周边快扫 ----------------
+
+    fun jumpToMaxPeak(): Boolean {
+        val now = clock()
+        if (now - lastManualPeakOpMs < MANUAL_PEAK_DEBOUNCE_MS) return false
+        lastManualPeakOpMs = now
+        val s = _uiState.value
+        if (s.linkState != LinkState.READY || !s.capabilities.scope) {
+            onLearnFeedback?.invoke("当前链路不支持频谱寻峰")
+            return false
+        }
+        ensureScrollFForPeakOrSentinelIfNeeded()
+        val best = _uiState.value.spectrumPeaks.firstOrNull {
+            !sentinelEngine.ignoreList.isIgnored(it.frequencyHz, now)
+        }
+        if (best == null) {
+            emitLog("[寻峰] 当前频谱暂无有效信号峰")
+            onLearnFeedback?.invoke("暂无可用频谱峰")
+            return false
+        }
+        val targetHz = SpectrumPeakDetector.quantizeFreqHz(best.frequencyHz)
+        setFrequency(targetHz)
+        emitLog("[寻峰] 跳至最强峰：%.3f MHz".format(java.util.Locale.US, targetHz / 1_000_000.0))
+        return true
+    }
+
+    fun jumpToNextPeak(): Boolean {
+        val now = clock()
+        if (now - lastManualPeakOpMs < MANUAL_PEAK_DEBOUNCE_MS) return false
+        lastManualPeakOpMs = now
+        val s = _uiState.value
+        if (s.linkState != LinkState.READY || !s.capabilities.scope) {
+            onLearnFeedback?.invoke("当前链路不支持频谱寻峰")
+            return false
+        }
+        ensureScrollFForPeakOrSentinelIfNeeded()
+        val peaks = _uiState.value.spectrumPeaks.filter {
+            !sentinelEngine.ignoreList.isIgnored(it.frequencyHz, now)
+        }
+        if (peaks.isEmpty()) {
+            emitLog("[寻峰] 当前频谱暂无有效信号峰")
+            onLearnFeedback?.invoke("暂无可用频谱峰")
+            return false
+        }
+        val cur = SpectrumPeakDetector.quantizeFreqHz(s.frequencyHz ?: 0L)
+        val tol = SpectrumPeakDetector.modeBandwidthHalfHz(s.mode)
+        val sortedByFreq = peaks.sortedBy { it.frequencyHz }
+        val next = sortedByFreq.firstOrNull { it.frequencyHz > cur + tol } ?: sortedByFreq.first()
+        val targetHz = SpectrumPeakDetector.quantizeFreqHz(next.frequencyHz)
+        setFrequency(targetHz)
+        emitLog("[寻峰] 切换下一峰：%.3f MHz".format(java.util.Locale.US, targetHz / 1_000_000.0))
+        return true
+    }
+
+    fun ignoreCurrentPeak(): Boolean {
+        val now = clock()
+        if (now - lastManualPeakOpMs < MANUAL_PEAK_DEBOUNCE_MS) return false
+        lastManualPeakOpMs = now
+        val s = _uiState.value
+        val tol = SpectrumPeakDetector.modeBandwidthHalfHz(s.mode)
+        val curFreq = s.frequencyHz?.let { SpectrumPeakDetector.quantizeFreqHz(it) }
+        val matchedPeak = if (curFreq != null) {
+            s.spectrumPeaks.firstOrNull { kotlin.math.abs(it.frequencyHz - curFreq) <= tol }
+        } else {
+            null
+        } ?: s.spectrumPeaks.firstOrNull { !sentinelEngine.ignoreList.isIgnored(it.frequencyHz, now) }
+
+        if (curFreq == null && matchedPeak == null) {
+            onLearnFeedback?.invoke("暂无可忽略的频点")
+            return false
+        }
+        if (curFreq != null) {
+            sentinelEngine.ignoreList.ignore(curFreq, now, toleranceHz = tol)
+        }
+        if (matchedPeak != null) {
+            sentinelEngine.ignoreList.ignore(matchedPeak.frequencyHz, now, toleranceHz = tol)
+        }
+        val count = sentinelEngine.ignoreList.activeCount(now)
+        val remSec = sentinelEngine.ignoreList.maxRemainingSec(now)
+        _uiState.value = _uiState.value.copy(
+            ignoredPeakCount = count,
+            ignoredPeakMaxRemainingSec = remSec
+        )
+        val ignoredHz = matchedPeak?.frequencyHz ?: curFreq!!
+        // 忽略后立即尝试跳至下一个未忽略的峰，否则给出明确反馈
+        val nextPeak = s.spectrumPeaks.firstOrNull { pk ->
+            !sentinelEngine.ignoreList.isIgnored(pk.frequencyHz, now) &&
+                (curFreq == null || kotlin.math.abs(pk.frequencyHz - curFreq) > tol)
+        }
+        if (nextPeak != null && s.linkState == LinkState.READY && s.capabilities.scope) {
+            val nextHz = SpectrumPeakDetector.quantizeFreqHz(nextPeak.frequencyHz)
+            setFrequency(nextHz)
+            val msg = "已忽略 %.3f MHz(60s)，跳至 %.3f MHz".format(
+                java.util.Locale.US,
+                ignoredHz / 1_000_000.0,
+                nextHz / 1_000_000.0
+            )
+            emitLog("[寻峰] $msg")
+            onLearnFeedback?.invoke(msg)
+        } else {
+            val msg = "已忽略 %.3f MHz(60s)，当前频谱暂无其他可用峰".format(
+                java.util.Locale.US,
+                ignoredHz / 1_000_000.0
+            )
+            emitLog("[寻峰] $msg")
+            onLearnFeedback?.invoke(msg)
+        }
+        return true
+    }
+
+    fun clearIgnoredPeaks() {
+        sentinelEngine.ignoreList.clear()
+        _uiState.value = _uiState.value.copy(
+            ignoredPeakCount = 0,
+            ignoredPeakMaxRemainingSec = 0
+        )
+        emitLog("[寻峰] 已清除所有忽略频点")
+        onLearnFeedback?.invoke("已清除忽略频点")
+    }
+
+    fun setPeakThresholdDelta(delta: Int) {
+        val clamped = delta.coerceIn(
+            SpectrumPeakDetector.MIN_THRESHOLD_DELTA,
+            SpectrumPeakDetector.MAX_THRESHOLD_DELTA
+        )
+        peakDetector.thresholdDelta = clamped
+        if (_uiState.value.peakThresholdDelta != clamped) {
+            _uiState.value = _uiState.value.copy(peakThresholdDelta = clamped)
+            onPeakThresholdDeltaChanged?.invoke(clamped)
+        }
+    }
+
+    fun stepPeakThresholdDelta(step: Int) {
+        setPeakThresholdDelta(_uiState.value.peakThresholdDelta + step)
+    }
+
+    fun setPeakWindowStrategy(strategy: PeakWindowStrategy) {
+        if (_uiState.value.peakWindowStrategy == strategy) return
+        _uiState.value = _uiState.value.copy(peakWindowStrategy = strategy)
+        onPeakWindowStrategyChanged?.invoke(strategy)
+        if (_uiState.value.sentinelEnabled || peakWindowSessionActive) {
+            activePlanAEdge4Window = null
+            lastPlanAEdge4UpdateMs = 0L
+            ensureScrollFForPeakOrSentinelIfNeeded(forceReapply = true)
+        }
+    }
+
+    fun togglePeakWindowStrategy() {
+        val next = if (_uiState.value.peakWindowStrategy == PeakWindowStrategy.PLAN_B_SCROLL_F) {
+            PeakWindowStrategy.PLAN_A_FIX_EDGE_4
+        } else {
+            PeakWindowStrategy.PLAN_B_SCROLL_F
+        }
+        setPeakWindowStrategy(next)
+    }
+
+    fun setSentinelAutoJumpEnabled(enabled: Boolean) {
+        sentinelEngine.autoJumpEnabled = enabled
+        if (_uiState.value.sentinelAutoJumpEnabled != enabled) {
+            _uiState.value = _uiState.value.copy(sentinelAutoJumpEnabled = enabled)
+            onSentinelAutoJumpChanged?.invoke(enabled)
+        }
+    }
+
+    fun toggleSentinel(): Boolean = setSentinelEnabled(!_uiState.value.sentinelEnabled)
+
+    fun setSentinelEnabled(enabled: Boolean): Boolean {
+        if (!enabled) {
+            stopSentinelInternal("用户关闭")
+            return true
+        }
+        val s = _uiState.value
+        if (s.linkState != LinkState.READY || !s.capabilities.scope) {
+            val msg = if (!s.capabilities.scope) "蓝牙 SPP 不支持频谱，无法启动抓台哨兵" else "未连接电台，无法启动抓台哨兵"
+            emitLog("[哨兵] $msg")
+            onLearnFeedback?.invoke(msg)
+            return false
+        }
+        if (txController.isTransmitting) {
+            emitLog("[哨兵] 发射中禁止启动哨兵")
+            return false
+        }
+        if (s.scannerState.status != ScannerStatus.IDLE) {
+            scannerEngine.stop()
+        }
+        if (s.deltaFScanState.status != DeltaFScanStatus.IDLE) {
+            deltaFScanEngine.stop(DeltaFStopReason.USER_STOP)
+        }
+        if (s.swrSweepState.status == SwrSweepStatus.PREPARING || s.swrSweepState.status == SwrSweepStatus.SWEEPING) {
+            swrSweepEngine.cancel()
+        }
+        sentinelEngine.reset()
+        sentinelJumpInFlight.set(false)
+        lastSentinelJumpDispatchedMs = 0L
+        manualOverrideUntilMs = 0L
+        sentinelEngine.autoJumpEnabled = s.sentinelAutoJumpEnabled
+        sentinelEngine.squelchHolding = s.sentinelSquelchHolding
+        sentinelEngine.recorderEnabled = s.sentinelAutoRecordEnabled
+        ensureScrollFForPeakOrSentinelIfNeeded()
+        _uiState.value = _uiState.value.copy(
+            sentinelEnabled = true,
+            sentinelStatusText = if (s.sentinelAutoJumpEnabled) "守听中（自动跳频开）" else "仅标峰/提示（自动跳频关）"
+        )
+        syncScopeSubscriptionIfNeeded()
+        emitLog("[哨兵] 已启动（自动跳频=${if (s.sentinelAutoJumpEnabled) "开" else "关"}，自动录音=${if (s.sentinelAutoRecordEnabled) "开" else "关"}）")
+        return true
+    }
+
+    fun setSentinelAutoRecordEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(sentinelAutoRecordEnabled = enabled)
+        val ev = sentinelEngine.setRecorderEnabled(enabled, clock())
+        if (ev != null) {
+            handleSentinelRecorderEvent(ev)
+        }
+    }
+
+    private fun stopSentinelInternal(reason: String) {
+        if (!_uiState.value.sentinelEnabled && !sentinelAutoRecordingActive) return
+        val ev = sentinelEngine.releaseManualPtt(clock())
+        if (ev != null) {
+            handleSentinelRecorderEvent(ev)
+        }
+        stopSentinelAutoRecordingIfActive()
+        sentinelEngine.reset()
+        sentinelJumpInFlight.set(false)
+        lastSentinelJumpDispatchedMs = 0L
+        manualOverrideUntilMs = 0L
+        _uiState.value = _uiState.value.copy(
+            sentinelEnabled = false,
+            sentinelStatusText = "已停止（$reason）",
+            spectrumPeaks = if (_uiState.value.capabilities.scope) _uiState.value.spectrumPeaks else emptyList()
+        )
+        restoreCachedScopeModeIfNeeded(sendToRadio = true)
+        syncScopeSubscriptionIfNeeded()
+        emitLog("[哨兵] 已停止：$reason")
+    }
+
+    private fun handleSentinelSweep(sweep: ScopeSweep, now: Long) {
+        val s = _uiState.value
+        val bwHalfHz = SpectrumPeakDetector.modeBandwidthHalfHz(s.mode)
+        sentinelEngine.excludeVfoRadiusHz = bwHalfHz
+        val verdict = sentinelEngine.onSweep(
+            sweep = sweep,
+            nowMs = now,
+            isTransmitting = txController.isTransmitting,
+            currentVfoHz = s.frequencyHz,
+            config = SpectrumPeakDetector.DetectConfig(
+                minSeparationHz = bwHalfHz,
+                stepAlignHz = SpectrumPeakDetector.FREQ_QUANTUM_HZ
+            )
+        )
+        if (now < manualOverrideUntilMs) {
+            if (s.sentinelAutoJumpEnabled && s.sentinelStatusText != "手动调谐让行中…") {
+                _uiState.value = _uiState.value.copy(sentinelStatusText = "手动调谐让行中…")
+            }
+            verdict.recorderEvent?.let { ev ->
+                handleSentinelRecorderEvent(ev)
+            }
+            return
+        }
+        if (verdict.shouldJump &&
+            verdict.targetHz != null &&
+            s.sentinelAutoJumpEnabled &&
+            !s.sentinelSquelchHolding &&
+            now - lastSentinelJumpDispatchedMs >= SENTINEL_JUMP_COOLDOWN_MS &&
+            sentinelJumpInFlight.compareAndSet(false, true)
+        ) {
+            val target = verdict.targetHz!!
+            lastSentinelJumpDispatchedMs = now
+            sentinelEngine.onAutoJumped(now)
+            val active = transport
+            if (active != null && active.state.value == LinkState.READY && target in 30_000L..470_000_000L) {
+                val addr = targetCivAddress
+                _uiState.value = _uiState.value.copy(
+                    frequencyHz = target,
+                    sentinelStatusText = "抓台 %.3f MHz".format(target / 1_000_000.0)
+                )
+                scope.launch {
+                    try {
+                        withTimeoutOrNull(SENTINEL_SEND_TIMEOUT_MS) {
+                            active.send(CivCommands.setFrequency(target, to = addr))
+                        }
+                    } catch (_: Throwable) {
+                        emitLog("[哨兵] 跳台指令发送失败")
+                    } finally {
+                        sentinelJumpInFlight.set(false)
+                    }
+                }
+            } else {
+                sentinelJumpInFlight.set(false)
+            }
+        } else if (s.sentinelSquelchHolding && s.sentinelAutoJumpEnabled) {
+            if (s.sentinelStatusText != "静噪打开·驻留收听中") {
+                _uiState.value = _uiState.value.copy(sentinelStatusText = "静噪打开·驻留收听中")
+            }
+        } else if (s.sentinelAutoJumpEnabled && s.sentinelStatusText == "手动调谐让行中…") {
+            _uiState.value = _uiState.value.copy(sentinelStatusText = "守听中（自动跳频开）")
+        }
+        verdict.recorderEvent?.let { ev ->
+            handleSentinelRecorderEvent(ev)
+        }
+    }
+
+    private fun handleSentinelRecorderEvent(ev: SpectrumSentinelEngine.RecorderEvent) {
+        val engine = audioEngine ?: return
+        val s = _uiState.value
+        when (ev) {
+            SpectrumSentinelEngine.RecorderEvent.START -> {
+                if (!s.capabilities.audio || s.linkState != LinkState.READY) return
+                // 严禁打断正在进行的手动录音或回放
+                if (s.isQsoRecording || s.replayState != ReplayState.IDLE) {
+                    emitLog("[哨兵录音] 当前正在手动录音或回放，跳过自动起录")
+                    return
+                }
+                val dir = qsoRecordingsDir ?: return
+                dir.mkdirs()
+                val freq = s.frequencyHz ?: 0L
+                val fileName = "AUTO_" + QsoWavRecorder.buildFileName(clock(), freq, s.mode.label)
+                val target = File(dir, fileName)
+                if (engine.startQsoRecording(target)) {
+                    sentinelAutoRecordingActive = true
+                    emitLog("[哨兵录音] 自动起录：$fileName")
+                }
+            }
+            SpectrumSentinelEngine.RecorderEvent.STOP_SILENT,
+            SpectrumSentinelEngine.RecorderEvent.STOP_MAX_SEGMENT,
+            SpectrumSentinelEngine.RecorderEvent.STOP_MANUAL -> {
+                stopSentinelAutoRecordingIfActive(reasonLabel = ev.name)
+            }
+        }
+    }
+
+    private fun stopSentinelAutoRecordingIfActive(reasonLabel: String = "STOP") {
+        if (!sentinelAutoRecordingActive) return
+        sentinelAutoRecordingActive = false
+        val saved = audioEngine?.stopQsoRecording()
+        refreshQsoRecordings()
+        if (saved != null) {
+            emitLog("[哨兵录音] 自动停录($reasonLabel)：${saved.name}")
+        }
+    }
+
+    fun toggleDeltaFScan(): Boolean {
+        val cur = _uiState.value.deltaFScanState
+        return if (cur.status != DeltaFScanStatus.IDLE) {
+            stopDeltaFScan()
+            true
+        } else {
+            startDeltaFScan(cur.span, cur.fineStep, cur.scanResume)
+        }
+    }
+
+    fun startDeltaFScan(
+        span: DeltaFSpan = _uiState.value.deltaFScanState.span,
+        fineStep: Boolean = _uiState.value.deltaFScanState.fineStep,
+        scanResume: Boolean = _uiState.value.deltaFScanState.scanResume
+    ): Boolean {
+        val s = _uiState.value
+        if (s.linkState != LinkState.READY) {
+            emitLog("[∂F快扫] 未连接电台，无法启动")
+            onLearnFeedback?.invoke("未连接电台，无法启动 ∂F 快扫")
+            return false
+        }
+        if (txController.isTransmitting) {
+            emitLog("[∂F快扫] 发射中禁止启动")
+            onLearnFeedback?.invoke("发射中禁止启动 ∂F 快扫")
+            return false
+        }
+        if (s.swrSweepState.status == SwrSweepStatus.PREPARING || s.swrSweepState.status == SwrSweepStatus.SWEEPING) {
+            swrSweepEngine.cancel()
+        }
+        if (s.scannerState.status != ScannerStatus.IDLE) {
+            scannerEngine.stop()
+        }
+        if (s.sentinelEnabled) {
+            stopSentinelInternal("启动 ∂F 快扫")
+        }
+        emitLog("[∂F快扫] 启动：跨度 ${span.label}, Fine=$fineStep, Resume=$scanResume")
+        return deltaFScanEngine.start(
+            DeltaFScanConfig(
+                span = span,
+                fineStep = fineStep,
+                scanResume = scanResume,
+                dedupToleranceHz = SpectrumPeakDetector.modeBandwidthHalfHz(s.mode)
+            )
+        )
+    }
+
+    fun stopDeltaFScan() {
+        deltaFScanEngine.stop(DeltaFStopReason.USER_STOP)
+    }
+
+    fun clearDeltaFHits() {
+        deltaFScanEngine.clearHits()
+    }
+
+    fun saveFrequencyAsFavorite(frequencyHz: Long, rawName: String = ""): FavoriteChannel? {
+        if (frequencyHz !in 30_000L..470_000_000L) return null
+        val s = _uiState.value
+        val trimmedName = rawName.trim().ifEmpty {
+            String.format(java.util.Locale.US, "%.3f %s", frequencyHz / 1_000_000.0, s.mode.label)
+        }
+        val item = FavoriteChannel(
+            id = java.util.UUID.randomUUID().toString(),
+            name = trimmedName,
+            frequencyHz = frequencyHz,
+            mode = s.mode,
+            filter = s.filter,
+            dataMode = s.dataMode,
+            duplex = s.duplexMode,
+            repeaterOffsetHz = if (s.offsetHz > 0L) s.offsetHz else null,
+            toneMode = s.toneMode,
+            toneTenthsHz = if (s.toneMode == ToneMode.TONE || s.toneMode == ToneMode.TSQL) s.toneTenthsHz else null,
+            dtcsCode = if (s.toneMode == ToneMode.DTCS) s.dtcsCode else null,
+            dtcsPolarity = if (s.toneMode == ToneMode.DTCS) s.dtcsPolarity else null,
+            scanEnabled = true
+        )
+        val updated = s.favorites + item
+        _uiState.value = s.copy(favorites = updated)
+        onFavoritesChanged?.invoke(updated)
+        emitLog("[收藏夹] 已收藏命中频点：${item.name} (${item.frequencyHz} Hz)")
+        return item
+    }
+
     private fun meterIdFromSub(sub: Int): MeterId? = when (sub) {
         CivCommands.METER_S_METER -> MeterId.S_METER
         CivCommands.METER_POWER -> MeterId.POWER
@@ -2399,6 +3961,16 @@ class RadioSessionCoordinator(
 
     private fun syncTxStateToUi() {
         val state = txController.state
+        if (!txController.isTransmitting && txTailPlaying) {
+            abortTailPlayback()
+        }
+        // 边界保护 1：以 TxController 为单一真相源，仅明确判定 Idle/Aborted 且非发起过渡瞬间才自愈清槽
+        if (!voiceTxStarting &&
+            (state is TxState.Idle || state is TxState.Aborted) &&
+            (_uiState.value.activeVoiceTxSlot != null || savedVoiceTxRestoreMode != null)
+        ) {
+            forceClearVoiceTxSlot()
+        }
         val remSec = if (state is TxState.Transmitting) {
             ((safetyConfig.totMs - (clock() - state.startedAtMs)).coerceAtLeast(0L) / 1000L).toInt()
         } else {
@@ -2429,9 +4001,21 @@ class RadioSessionCoordinator(
 
     companion object {
         private const val TX_TICKER_INTERVAL_MS = 200L
+        private const val WIFI_LIVENESS_WATCHDOG_MS = 4_500L
+        private const val RECONNECT_WIFI_CONNECT_TIMEOUT_MS = 8_000L
+        private const val RECONNECT_BT_CONNECT_TIMEOUT_MS = 10_000L
+        private const val TX_TAIL_HARD_TIMEOUT_MS = 2_500L
+        private const val TX_TAIL_MAX_HARD_TIMEOUT_MS = 5_000L
+        private const val MAX_RECENT_MDC_PACKETS = 5
         private const val POLL_TICK_MS = 120L
         private const val SLOW_POLL_INTERVAL_MS = 1_000L
         private const val BEFORE_DISCONNECT_TIMEOUT_MS = 800L
+        private const val PEAK_PROCESS_INTERVAL_MS = 100L
+        private const val SENTINEL_JUMP_COOLDOWN_MS = 450L
+        private const val MANUAL_PEAK_DEBOUNCE_MS = 200L
+        private const val MANUAL_OVERRIDE_YIELD_MS = 2_000L
+        private const val SENTINEL_SEND_TIMEOUT_MS = 1_500L
+        private const val PLAN_A_RECENTER_THROTTLE_MS = 1_500L
         const val AUDIO_STATS_THROTTLE_MS = 350L
 
         fun shouldEmitAudioStats(

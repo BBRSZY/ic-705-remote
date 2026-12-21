@@ -21,6 +21,8 @@ class EditionProfileTest {
         val profile = EditionProfileProvider.create()
 
         assertEquals("bodycam", profile.editionId)
+        assertEquals(2, profile.menuGridColumns)
+        assertEquals(3, profile.menuGridRows)
         assertTrue(profile.layoutPolicy.defaultLowPerformanceMode)
         assertEquals(10, profile.layoutPolicy.defaultScopeFps)
         assertEquals(HardwareKeyPolicy.BODYCAM_DSJ_HECH1A1, profile.pttKeyPolicy.hardwareKeyPolicy)

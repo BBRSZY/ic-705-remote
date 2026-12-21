@@ -15,6 +15,8 @@ import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.ic705.app.ui.IcomFullScreenPage
+import com.ic705.app.ui.SwrBaselineCurve
+import com.ic705.app.ui.SwrComparisonSummary
 import com.ic705.app.ui.SwrGraphView
 import com.ic705.protocol.swr.AmateurBandSweepPreset
 import com.ic705.protocol.swr.SwrSweepConfig
@@ -258,6 +260,65 @@ object SwrSweepDialog {
             }
         )
 
+        // 基准曲线持久化载入（关闭弹窗调完天线再回来仍保留）
+        val settingsStore = AppSettingsStore.fromContext(activity)
+        var baselineCurve: SwrBaselineCurve? = SwrBaselineCurve.deserialize(settingsStore.loadSwrBaselineRaw())
+
+        // 基准对比摘要与「设为基准 / 清除基准」紧凑操作栏
+        val compareRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(hPadPx, (2 * density).toInt(), hPadPx, (4 * density).toInt())
+            layoutTransition = null
+        }
+        val compareSummaryText = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(bodyTextPx, 12.5f * scaledDensity))
+            setTextColor(secondaryColor)
+            maxLines = 2
+            includeFontPadding = false
+            text = "暂无扫频数据"
+        }
+        val compareBtnH = (32 * density).toInt()
+        val compareBtnTextPx = minOf(btnTextPx, 12.0f * scaledDensity)
+        fun createCompareBtn(label: String): Button = Button(activity).apply {
+            text = label
+            minHeight = compareBtnH
+            minimumHeight = compareBtnH
+            minWidth = 0
+            minimumWidth = 0
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            maxLines = 1
+            setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, compareBtnTextPx)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        val btnSetBaseline = createCompareBtn("设为基准")
+        val btnClearBaseline = createCompareBtn("清除基准")
+        compareRow.addView(
+            compareSummaryText,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (6 * density).toInt()
+            }
+        )
+        compareRow.addView(
+            btnSetBaseline,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, compareBtnH).apply {
+                marginEnd = (4 * density).toInt()
+            }
+        )
+        compareRow.addView(
+            btnClearBaseline,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, compareBtnH)
+        )
+        bodyRoot.addView(
+            compareRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
         // 中部大画幅 SwrGraphView（layout_weight="1"，外框 1dp #4A4E54）
         val borderPx = density.toInt().coerceAtLeast(1)
         val graphFrame = FrameLayout(activity).apply {
@@ -340,7 +401,7 @@ object SwrSweepDialog {
             activity = activity,
             coordinator = coordinator,
             isLightTheme = isLightTheme,
-            title = "便携天线 SWR 扫频",
+            title = "驻波检测",
             bodyView = bodyRoot
         )
         activeDialogRef = WeakReference(dialog)
@@ -422,10 +483,19 @@ object SwrSweepDialog {
                 )
             }
 
+            graphView.setBaselineCurve(baselineCurve)
             graphView.setThemeAndLink(
                 isLight = isLightTheme,
                 ready = uiState.linkState == LinkState.READY
             )
+            val comparison = SwrComparisonSummary.compute(baselineCurve, swrState.points)
+            compareSummaryText.text = comparison.summaryText
+            btnSetBaseline.isEnabled = !running && swrState.points.isNotEmpty()
+            btnSetBaseline.alpha = if (btnSetBaseline.isEnabled) 1.0f else 0.45f
+            btnClearBaseline.isEnabled = baselineCurve != null
+            btnClearBaseline.alpha = if (btnClearBaseline.isEnabled) 1.0f else 0.45f
+            IcomFullScreenPage.styleBlueSelectButton(btnSetBaseline, selected = false, isLightTheme = isLightTheme)
+            IcomFullScreenPage.styleRedOutlineButton(btnClearBaseline, isLightTheme = isLightTheme)
             if (band != null) {
                 graphView.updateState(
                     state = swrState,
@@ -442,6 +512,30 @@ object SwrSweepDialog {
                     pointCount = selectedPoints
                 )
             }
+        }
+
+        btnSetBaseline.setOnClickListener {
+            val swrState = coordinator.uiState.value.swrSweepState
+            if (swrState.points.isEmpty()) {
+                Toast.makeText(activity, "请先完成一次扫频再设为基准", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val curve = SwrBaselineCurve(
+                points = swrState.points,
+                bandPresetId = swrState.bandPreset?.id,
+                savedAtMs = System.currentTimeMillis()
+            )
+            baselineCurve = curve
+            settingsStore.saveSwrBaselineRaw(curve.serialize())
+            refreshParamsUi()
+            Toast.makeText(activity, "已保存为基准曲线", Toast.LENGTH_SHORT).show()
+        }
+
+        btnClearBaseline.setOnClickListener {
+            baselineCurve = null
+            settingsStore.clearSwrBaseline()
+            refreshParamsUi()
+            Toast.makeText(activity, "已清除基准曲线", Toast.LENGTH_SHORT).show()
         }
 
         btnStart.setOnClickListener {

@@ -89,6 +89,22 @@ interface AppEditionProfile {
     val pttKeyPolicy: EditionPttKeyPolicy
     val quickActionPolicy: EditionQuickActionPolicy
 
+    /** 蓝牙 SPP 模式下是否允许蓝牙语音（如 bodycam 的 HFP SCO 双通道语音；generic 固定 false）。 */
+    val supportsBluetoothVoice: Boolean
+        get() = false
+
+    /** 蓝牙模式下是否已验证支持将本地音频文件 PCM 注入蓝牙 HFP 上行（需实测 tinymix/HAL 依据）。 */
+    val supportsBluetoothLocalFileTx: Boolean
+        get() = false
+
+    /** IC-705 MENU 磁贴网格列数（bodycam 固定 2 列，generic 默认 3 列）。 */
+    val menuGridColumns: Int
+        get() = 2
+
+    /** IC-705 MENU 磁贴网格每页行数（bodycam 3 行即每页 6 格，generic 3 行即每页 9 格）。 */
+    val menuGridRows: Int
+        get() = 3
+
     fun onSessionHostInitialized(
         appContext: Context,
         coordinator: RadioSessionCoordinator,

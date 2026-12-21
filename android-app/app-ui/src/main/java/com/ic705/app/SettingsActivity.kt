@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,6 +24,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.SeekBar
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -55,13 +58,18 @@ class SettingsActivity : AppCompatActivity() {
     private val coordinator: RadioSessionCoordinator
         get() = RadioSessionHost.coordinator
 
+    private enum class ActiveView {
+        MAIN,
+        WIFI,
+        BLUETOOTH,
+        DISPLAY_FEEDBACK,
+        TX_AUDIO,
+        LOGS
+    }
+
     private val bondedDevices = mutableListOf<Pair<String, String>>()
-    private var wifiParamsExpanded = false
-    private var btParamsExpanded = false
-    private var displayFeedbackExpanded = false
-    private var txAudioBridgeExpanded = false
-    private var collapseStateInitialized = false
-    private var logsExpanded = false
+    private var activeView: ActiveView = ActiveView.MAIN
+    private var hasDisplayFeedbackInjection = false
     private var suppressStatusBarToggle = false
     private var suppressPerfControls = false
     private var suppressAudioSourceEvents = false
@@ -120,12 +128,34 @@ class SettingsActivity : AppCompatActivity() {
             feedbackPowerContainer = binding.bodycamFeedbackPowerContainer,
             coordinator = coordinator
         )
+        // 第 3 条入口始终可见；仅按 AppEditionProfile 注入结果控制子容器显隐并动态切换标题（零 FLAVOR 分支）
+        hasDisplayFeedbackInjection = binding.bodycamFeedbackPowerContainer.childCount > 0
+        binding.settingsRowDisplayFeedback.visibility = View.VISIBLE
+        binding.bodycamFeedbackPowerContainer.visibility =
+            if (hasDisplayFeedbackInjection) View.VISIBLE else View.GONE
+        binding.settingsDisplayFeedbackTitleText.setText(
+            if (hasDisplayFeedbackInjection) {
+                R.string.icom_set_row_display_feedback
+            } else {
+                R.string.icom_set_row_display_general
+            }
+        )
+
         ThemeHelper.applyViewTree(binding.root, isLightTheme)
+        if (isLightTheme) {
+            binding.settingsBackIcon.setColorFilter(
+                ContextCompat.getColor(this, R.color.ic705_light_text_primary)
+            )
+        }
         restoreInputs()
         populateBondedDevices()
-        collapseStateInitialized = true
-        applyCollapseStates()
         setupListeners()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleNavigateBack()
+            }
+        })
+        switchToView(ActiveView.MAIN)
         observeHost()
     }
 
@@ -149,6 +179,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.civAddressInput.setText(wifi.civAddressHex)
         suppressStatusBarToggle = true
         binding.checkShowMainStatusBar.isChecked = store.loadShowMainStatusBar()
+        binding.checkStickyFreqBar.isChecked = store.loadStickyFreqBar()
+        binding.checkAutoReconnect.isChecked = store.loadAutoReconnectEnabled()
+        val expEligible = ExpPerfParser.isExpPackageName(packageName)
+        binding.checkShowExpPerfMonitor.visibility = if (expEligible) View.VISIBLE else View.GONE
+        binding.checkShowExpPerfMonitor.isChecked = expEligible && store.loadShowExpPerfMonitor()
         suppressStatusBarToggle = false
 
         val defaultLowPerf = editionProfile.layoutPolicy.defaultLowPerformanceMode
@@ -163,11 +198,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.txBridgeGainSeekBar.progress = (gainDb - TxPcmProcessor.MIN_GAIN_DB).coerceIn(0, 32)
         binding.txBridgeGainValueText.text = formatGainDb(gainDb)
         suppressAudioSourceEvents = false
-
-        if (!collapseStateInitialized) {
-            wifiParamsExpanded = wifi.host.trim().isEmpty() || wifi.port !in 1..65535
-        }
-        updateWifiParamsHeader()
+        updateWifiParamsSummary()
     }
 
     private fun populateBondedDevices() {
@@ -193,35 +224,70 @@ class SettingsActivity : AppCompatActivity() {
             labels
         )
         val savedAddr = AppSettingsStore.fromContext(this).loadLastConnection().btAddress
-        var matchedSaved = false
         if (savedAddr.isNotBlank()) {
             val idx = bondedDevices.indexOfFirst { it.second == savedAddr }
             if (idx >= 0) {
                 binding.bluetoothSpinner.setSelection(idx)
-                matchedSaved = true
             }
         }
         binding.connectBluetoothButton.isEnabled = bondedDevices.isNotEmpty()
-        if (!collapseStateInitialized) {
-            btParamsExpanded = bondedDevices.isEmpty() || !matchedSaved
+        updateBtParamsSummary()
+    }
+
+    private fun switchToView(target: ActiveView) {
+        activeView = target
+        binding.settingsMainLayer.visibility = if (target == ActiveView.MAIN) View.VISIBLE else View.GONE
+        binding.subpageWifi.visibility = if (target == ActiveView.WIFI) View.VISIBLE else View.GONE
+        binding.subpageBluetooth.visibility = if (target == ActiveView.BLUETOOTH) View.VISIBLE else View.GONE
+        binding.subpageDisplayFeedback.visibility =
+            if (target == ActiveView.DISPLAY_FEEDBACK) View.VISIBLE else View.GONE
+        binding.subpageTxAudio.visibility = if (target == ActiveView.TX_AUDIO) View.VISIBLE else View.GONE
+        binding.subpageLogs.visibility = if (target == ActiveView.LOGS) View.VISIBLE else View.GONE
+
+        when (target) {
+            ActiveView.MAIN -> {
+                binding.settingsHeaderTitleText.setText(R.string.icom_set_title)
+                updateWifiParamsSummary()
+                updateBtParamsSummary()
+            }
+            ActiveView.WIFI -> {
+                binding.settingsHeaderTitleText.setText(R.string.icom_set_subpage_wifi_title)
+                binding.subpageWifi.scrollTo(0, 0)
+            }
+            ActiveView.BLUETOOTH -> {
+                binding.settingsHeaderTitleText.setText(R.string.icom_set_subpage_bt_title)
+                binding.subpageBluetooth.scrollTo(0, 0)
+            }
+            ActiveView.DISPLAY_FEEDBACK -> {
+                binding.settingsHeaderTitleText.setText(
+                    if (hasDisplayFeedbackInjection) {
+                        R.string.icom_set_subpage_display_feedback_title
+                    } else {
+                        R.string.icom_set_subpage_display_general_title
+                    }
+                )
+                binding.subpageDisplayFeedback.scrollTo(0, 0)
+            }
+            ActiveView.TX_AUDIO -> {
+                binding.settingsHeaderTitleText.setText(R.string.icom_set_subpage_tx_audio_title)
+                binding.subpageTxAudio.scrollTo(0, 0)
+            }
+            ActiveView.LOGS -> {
+                binding.settingsHeaderTitleText.setText(R.string.icom_set_subpage_logs_title)
+                binding.subpageLogs.scrollTo(0, 0)
+            }
         }
-        updateBtParamsHeader()
     }
 
-    private fun applyCollapseStates() {
-        binding.wifiParamsContainer.visibility = if (wifiParamsExpanded) View.VISIBLE else View.GONE
-        binding.wifiParamsArrowText.text = if (wifiParamsExpanded) "▲" else "▼"
-        binding.btParamsContainer.visibility = if (btParamsExpanded) View.VISIBLE else View.GONE
-        binding.btParamsArrowText.text = if (btParamsExpanded) "▲" else "▼"
-        binding.displayFeedbackContainer.visibility = if (displayFeedbackExpanded) View.VISIBLE else View.GONE
-        binding.displayFeedbackToggleArrowText.text = if (displayFeedbackExpanded) "▲" else "▼"
-        binding.txAudioBridgeConfigContainer.visibility = if (txAudioBridgeExpanded) View.VISIBLE else View.GONE
-        binding.txAudioBridgeToggleTitleText.text =
-            if (txAudioBridgeExpanded) "发射音源与音频桥接（点击收起）" else "发射音源与音频桥接（点击展开）"
-        binding.txAudioBridgeToggleArrowText.text = if (txAudioBridgeExpanded) "▲" else "▼"
+    private fun handleNavigateBack() {
+        if (activeView != ActiveView.MAIN) {
+            switchToView(ActiveView.MAIN)
+        } else {
+            finish()
+        }
     }
 
-    private fun updateWifiParamsHeader() {
+    private fun updateWifiParamsSummary() {
         val host = binding.hostInput.text?.toString()?.trim().orEmpty()
         val port = binding.portInput.text?.toString()?.trim().orEmpty()
         val summary = if (host.isEmpty()) {
@@ -231,50 +297,37 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             host
         }
-        binding.wifiParamsTitleText.text = "Wi-Fi 参数：$summary"
-        binding.wifiParamsArrowText.text = if (wifiParamsExpanded) "▲" else "▼"
+        binding.settingsWifiSummaryText.text = summary
     }
 
-    private fun updateBtParamsHeader() {
+    private fun updateBtParamsSummary() {
         val idx = binding.bluetoothSpinner.selectedItemPosition
-        val label = bondedDevices.getOrNull(idx)?.first ?: if (bondedDevices.isEmpty()) "无已配对设备" else "未选择"
-        binding.btParamsTitleText.text = "蓝牙设备：$label"
-        binding.btParamsArrowText.text = if (btParamsExpanded) "▲" else "▼"
+        val label = bondedDevices.getOrNull(idx)?.first ?: "未配对"
+        binding.settingsBtSummaryText.text = label
     }
 
     private fun setupListeners() {
-        binding.backButton.setOnClickListener { finish() }
+        binding.backButton.setOnClickListener { handleNavigateBack() }
 
-        binding.wifiParamsHeaderRow.setOnClickListener {
-            wifiParamsExpanded = !wifiParamsExpanded
-            applyCollapseStates()
-        }
-        binding.btParamsHeaderRow.setOnClickListener {
-            btParamsExpanded = !btParamsExpanded
-            applyCollapseStates()
-        }
-        binding.displayFeedbackHeaderRow.setOnClickListener {
-            displayFeedbackExpanded = !displayFeedbackExpanded
-            applyCollapseStates()
-        }
-        binding.txAudioBridgeHeaderRow.setOnClickListener {
-            txAudioBridgeExpanded = !txAudioBridgeExpanded
-            applyCollapseStates()
-        }
+        binding.settingsRowWifi.setOnClickListener { switchToView(ActiveView.WIFI) }
+        binding.settingsRowBt.setOnClickListener { switchToView(ActiveView.BLUETOOTH) }
+        binding.settingsRowDisplayFeedback.setOnClickListener { switchToView(ActiveView.DISPLAY_FEEDBACK) }
+        binding.settingsRowTxAudio.setOnClickListener { switchToView(ActiveView.TX_AUDIO) }
+        binding.settingsRowLogs.setOnClickListener { switchToView(ActiveView.LOGS) }
         binding.bluetoothSpinnerBox.setOnClickListener { binding.bluetoothSpinner.performClick() }
 
         val wifiSummaryWatcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
-                updateWifiParamsHeader()
+                updateWifiParamsSummary()
             }
         }
         binding.hostInput.addTextChangedListener(wifiSummaryWatcher)
         binding.portInput.addTextChangedListener(wifiSummaryWatcher)
         binding.bluetoothSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                updateBtParamsHeader()
+                updateBtParamsSummary()
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -291,6 +344,21 @@ class SettingsActivity : AppCompatActivity() {
                 coordinator.setShowMainStatusBar(isChecked)
             }
         }
+        binding.checkStickyFreqBar.setOnCheckedChangeListener { _, isChecked ->
+            if (!suppressStatusBarToggle) {
+                coordinator.setStickyFreqBar(isChecked)
+            }
+        }
+        binding.checkAutoReconnect.setOnCheckedChangeListener { _, isChecked ->
+            if (!suppressStatusBarToggle) {
+                coordinator.setAutoReconnectEnabled(isChecked)
+            }
+        }
+        binding.checkShowExpPerfMonitor.setOnCheckedChangeListener { _, isChecked ->
+            if (!suppressStatusBarToggle) {
+                coordinator.setShowExpPerfMonitor(isChecked)
+            }
+        }
         binding.checkLowPerformanceMode.setOnCheckedChangeListener { _, isChecked ->
             if (!suppressPerfControls) {
                 coordinator.setLowPerformanceMode(isChecked)
@@ -299,16 +367,21 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.batteryWhitelistButton.setOnClickListener { openBatteryWhitelistPrompt() }
         binding.probeMicButton.setOnClickListener { runMicProbe() }
+        binding.copyLogButton.setOnClickListener { copyLogsToClipboard() }
         binding.clearLogButton.setOnClickListener { RadioSessionHost.clearLogs() }
 
-        binding.logHeaderRow.setOnClickListener {
-            logsExpanded = !logsExpanded
-            binding.logBodyContainer.visibility = if (logsExpanded) View.VISIBLE else View.GONE
-            binding.logToggleTitleText.text = if (logsExpanded) "连接日志（点击收起）" else "连接日志（点击展开）"
-            binding.logToggleArrowText.text = if (logsExpanded) "▲" else "▼"
-        }
-
         setupTxAudioSourceControls()
+    }
+
+    private fun copyLogsToClipboard() {
+        val text = binding.logText.text?.toString().orEmpty()
+        if (text.isBlank()) {
+            toast("当前暂无日志可复制")
+            return
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("IC705_Logs", text))
+        toast("已复制连接日志")
     }
 
     private fun setupTxAudioSourceControls() {
@@ -646,6 +719,13 @@ class SettingsActivity : AppCompatActivity() {
         val isBtMode = s.transportKind == TransportKind.BLUETOOTH_SPP ||
             (s.transportKind == null && s.lastTransportKind == TransportKind.BLUETOOTH_SPP)
         binding.txSourceBtHintText.visibility = if (isBtMode) View.VISIBLE else View.GONE
+        if (isBtMode) {
+            binding.txSourceBtHintText.text = if (editionProfile.supportsBluetoothVoice) {
+                "蓝牙 HFP 麦克风语音已解禁；本地文件槽注入 HFP 需先完成混音器探测"
+            } else {
+                "蓝牙 SPP 仅控制模式不支持语音发射"
+            }
+        }
 
         binding.localAudioConfigContainer.visibility = View.VISIBLE
         binding.playbackBridgeConfigContainer.visibility =
@@ -715,7 +795,11 @@ class SettingsActivity : AppCompatActivity() {
         val addrTag = "CI-V 0x%02X".format(s.radioCivAddress)
         val kindLabel = when (s.transportKind) {
             TransportKind.WIFI_UDP -> "Wi-Fi UDP ($addrTag)"
-            TransportKind.BLUETOOTH_SPP -> "蓝牙 SPP 仅控制 ($addrTag)"
+            TransportKind.BLUETOOTH_SPP -> if (editionProfile.supportsBluetoothVoice) {
+                "蓝牙 SPP+HFP ($addrTag)"
+            } else {
+                "蓝牙 SPP 仅控制 ($addrTag)"
+            }
             null -> "链路未选择"
         }
         binding.settingsLinkSummaryText.text = "$linkLabel | $kindLabel"
@@ -723,6 +807,23 @@ class SettingsActivity : AppCompatActivity() {
         if (!suppressStatusBarToggle && binding.checkShowMainStatusBar.isChecked != s.showMainStatusBar) {
             suppressStatusBarToggle = true
             binding.checkShowMainStatusBar.isChecked = s.showMainStatusBar
+            suppressStatusBarToggle = false
+        }
+        if (!suppressStatusBarToggle && binding.checkStickyFreqBar.isChecked != s.stickyFreqBar) {
+            suppressStatusBarToggle = true
+            binding.checkStickyFreqBar.isChecked = s.stickyFreqBar
+            suppressStatusBarToggle = false
+        }
+        if (!suppressStatusBarToggle && binding.checkAutoReconnect.isChecked != s.autoReconnectEnabled) {
+            suppressStatusBarToggle = true
+            binding.checkAutoReconnect.isChecked = s.autoReconnectEnabled
+            suppressStatusBarToggle = false
+        }
+        if (!suppressStatusBarToggle && ExpPerfParser.isExpPackageName(packageName) &&
+            binding.checkShowExpPerfMonitor.isChecked != s.showExpPerfMonitor
+        ) {
+            suppressStatusBarToggle = true
+            binding.checkShowExpPerfMonitor.isChecked = s.showExpPerfMonitor
             suppressStatusBarToggle = false
         }
         if (!suppressPerfControls && binding.checkLowPerformanceMode.isChecked != s.lowPerformanceMode) {

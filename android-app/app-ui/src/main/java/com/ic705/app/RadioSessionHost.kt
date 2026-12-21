@@ -59,7 +59,9 @@ object RadioSessionHost {
 
     val coordinator: RadioSessionCoordinator = RadioSessionCoordinator(
         audioEngine = audioEngine,
-        hardwareKeyPolicy = editionProfile.pttKeyPolicy.hardwareKeyPolicy
+        hardwareKeyPolicy = editionProfile.pttKeyPolicy.hardwareKeyPolicy,
+        supportsBluetoothVoice = editionProfile.supportsBluetoothVoice,
+        supportsBluetoothLocalFileTx = editionProfile.supportsBluetoothLocalFileTx
     )
 
     private val logLock = Any()
@@ -101,7 +103,11 @@ object RadioSessionHost {
                 showMeters = visibility.showMeters,
                 showScope = visibility.showScope,
                 showFunctionsAndLevels = visibility.showFunctionsAndLevels,
-                showTouchPtt = visibility.showTouchPtt
+                showTouchPtt = visibility.showTouchPtt,
+                showQuickScan = visibility.showQuickScan,
+                showQuickPeak = visibility.showQuickPeak,
+                showQuickReplay = visibility.showQuickReplay,
+                showQuickVoiceSlots = visibility.showQuickVoiceSlots
             )
 
             val txMeterPrefs = store.loadTxMeterPrefs()
@@ -127,6 +133,45 @@ object RadioSessionHost {
                 }
             }
 
+            coordinator.setShowExpPerfMonitor(store.loadShowExpPerfMonitor())
+            coordinator.onShowExpPerfMonitorChanged = { enabled ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveShowExpPerfMonitor(enabled)
+                }
+            }
+
+            coordinator.setStickyFreqBar(store.loadStickyFreqBar())
+            coordinator.onStickyFreqBarChanged = { enabled ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveStickyFreqBar(enabled)
+                }
+            }
+
+            coordinator.setAutoReconnectEnabled(store.loadAutoReconnectEnabled(), persist = false)
+            coordinator.onAutoReconnectChanged = { enabled ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveAutoReconnectEnabled(enabled)
+                }
+            }
+            coordinator.transportFactory = { cfg ->
+                val ctx = appContext
+                if (ctx == null) {
+                    null
+                } else {
+                    when (cfg) {
+                        is TransportConfig.Wifi -> WifiUdpTransport(AndroidWifiSocketBinder(ctx))
+                        is TransportConfig.Bluetooth -> BluetoothSppTransport(ctx)
+                    }
+                }
+            }
+
+            coordinator.setControlsItemVisibility(store.loadControlsItemVisibility())
+            coordinator.onControlsVisibilityChanged = { vis ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveControlsItemVisibility(vis)
+                }
+            }
+
             coordinator.loadFavorites(FavoriteChannelsStore.fromContext(app).load())
             coordinator.onFavoritesChanged = { list ->
                 appContext?.let {
@@ -137,6 +182,43 @@ object RadioSessionHost {
             coordinator.onScanSpeedChanged = { preset ->
                 appContext?.let {
                     AppSettingsStore.fromContext(it).saveScanSpeedPreset(preset)
+                }
+            }
+            coordinator.setPeakThresholdDelta(store.loadPeakThresholdDelta())
+            coordinator.onPeakThresholdDeltaChanged = { delta ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).savePeakThresholdDelta(delta)
+                }
+            }
+            coordinator.setSentinelAutoJumpEnabled(store.loadSentinelAutoJumpEnabled())
+            coordinator.onSentinelAutoJumpChanged = { enabled ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveSentinelAutoJumpEnabled(enabled)
+                }
+            }
+            coordinator.setPeakWindowStrategy(store.loadPeakWindowStrategy())
+            coordinator.onPeakWindowStrategyChanged = { strategy ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).savePeakWindowStrategy(strategy)
+                }
+            }
+            val savedTxTail = store.loadTxTailPrefs()
+            coordinator.setTxTailPrefs(savedTxTail, persist = false)
+            if (!savedTxTail.localFileUri.isNullOrBlank()) {
+                hostScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        coordinator.txTailAudioCache.cacheLocalAudioFromFile(
+                            app,
+                            savedTxTail.localFileUri,
+                            savedTxTail.levelPercent
+                        )
+                        coordinator.rebuildTxTailFrames(savedTxTail)
+                    }
+                }
+            }
+            coordinator.onTxTailPrefsChanged = { prefs ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveTxTailPrefs(prefs)
                 }
             }
             val musicDir = app.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: app.filesDir
@@ -406,7 +488,11 @@ object RadioSessionHost {
             showMeters = visibility.showMeters,
             showScope = visibility.showScope,
             showFunctionsAndLevels = visibility.showFunctionsAndLevels,
-            showTouchPtt = visibility.showTouchPtt
+            showTouchPtt = visibility.showTouchPtt,
+            showQuickScan = visibility.showQuickScan,
+            showQuickPeak = visibility.showQuickPeak,
+            showQuickReplay = visibility.showQuickReplay,
+            showQuickVoiceSlots = visibility.showQuickVoiceSlots
         )
     }
 
@@ -434,6 +520,7 @@ object RadioSessionHost {
             TxAudioSourceKind.MIC -> null
             TxAudioSourceKind.LOCAL_AUDIO_FILE -> {
                 val activeSlot = state.activeVoiceTxSlot
+                val activeSessionId = state.activeVoiceTxSessionId
                 val slotConfig = if (activeSlot != null) {
                     state.txAudioSlots.firstOrNull { it.slotIndex == activeSlot }
                 } else {
@@ -452,7 +539,7 @@ object RadioSessionHost {
                             gainDbProvider = { coordinator.uiState.value.txBridgeGainDb },
                             onPlaybackEnded = {
                                 if (activeSlot != null) {
-                                    mainHandler.post { coordinator.onVoiceTxPlaybackEnded() }
+                                    mainHandler.post { coordinator.onVoiceTxPlaybackEnded(activeSessionId) }
                                 } else {
                                     _toastEvents.tryEmit("本地音频文件已播完（可松开 PTT）")
                                 }

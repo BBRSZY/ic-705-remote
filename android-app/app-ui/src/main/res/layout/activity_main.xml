@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/mainRootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ic705_background"
@@ -44,6 +45,24 @@
             android:textColor="@color/ic705_text_secondary"
             android:textSize="@dimen/ic705_caption_text_size" />
     </LinearLayout>
+
+    <!-- RX MDC1200 解码提示行（仅收到合法 MDC1200 包时显示，零动画） -->
+    <TextView
+        android:id="@+id/mdc1200StatusText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/ic705_display_black"
+        android:ellipsize="end"
+        android:fontFamily="monospace"
+        android:maxLines="1"
+        android:paddingStart="8dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="2dp"
+        android:text=""
+        android:textColor="@color/ic705_accent"
+        android:textSize="@dimen/ic705_caption_text_size"
+        android:visibility="gone" />
 
     <!-- 2. 操作行：左侧 TX / RX 状态徽标，右侧 4 个暗金属斜角按钮 -->
     <LinearLayout
@@ -199,14 +218,13 @@
             android:textSize="@dimen/ic705_caption_text_size" />
     </LinearLayout>
 
-    <!-- 硬件核心状态条（主 PTT 锁定 / 唤醒锁状态） -->
+    <!-- 硬件核心状态条（主 PTT 锁定 / 唤醒锁状态）与 EXP 性能监控共用容器 -->
     <LinearLayout
         android:id="@+id/hardwareBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/ic705_bar_sub"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingStart="10dp"
         android:paddingTop="2dp"
         android:paddingEnd="10dp"
@@ -220,6 +238,19 @@
             android:text="PTT:-- | 锁:关"
             android:textColor="@color/ic705_text_secondary"
             android:textSize="@dimen/ic705_caption_text_size" />
+
+        <TextView
+            android:id="@+id/expPerfText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="EXP CPU --% | RSS --MB"
+            android:textColor="@color/ic705_cyan_glow"
+            android:textSize="@dimen/ic705_caption_text_size"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- 精简模式大字号视图 -->
@@ -274,6 +305,231 @@
             android:textSize="@dimen/ic705_compact_meter_text_size" />
     </LinearLayout>
 
+    <!-- 3. 吸顶固定：频率与控制（始终固定在 ScrollView 上方，精简模式下随 fullPanel 隐藏） -->
+    <LinearLayout
+        android:id="@+id/coreFreqCard"
+        style="@style/Ic705MainCardDisplay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+            android:id="@+id/frequencyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="@string/frequency_placeholder"
+            android:textColor="@color/ic705_freq"
+            android:textSize="@dimen/ic705_freq_text_size"
+            android:textStyle="bold"
+            app:autoSizeMaxTextSize="@dimen/ic705_freq_text_size"
+            app:autoSizeMinTextSize="24sp"
+            app:autoSizeStepGranularity="2sp"
+            app:autoSizeTextType="uniform" />
+
+        <!-- 模式行：模式(ICOM蓝)、FIL1、VFO、VFO A、SPLIT、波段(暗炭灰金属) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/modeCycleButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1.15"
+                android:background="@drawable/bg_btn_icom_blue"
+                android:singleLine="true"
+                android:text="USB"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/filterCycleButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="0.85"
+                android:singleLine="true"
+                android:text="FIL1"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/vfoMemoryToggleButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="0.95"
+                android:singleLine="true"
+                android:text="VFO"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/vfoButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="0.95"
+                android:singleLine="true"
+                android:text="VFO A"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/splitButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="0.9"
+                android:singleLine="true"
+                android:text="SPLIT"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/freqInputButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="0.9"
+                android:singleLine="true"
+                android:text="波段"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <!-- 步进行（VFO 模式显示） -->
+        <LinearLayout
+            android:id="@+id/vfoStepRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/stepDownBigButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:text="-10k"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/stepDownButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:text="-1k"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/stepSelectButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1.25"
+                android:text="步进 1k"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/stepUpButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:text="+1k"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/stepUpBigButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="+10k"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <!-- 存储信道切换（MEMO 模式替换步进微调） -->
+        <LinearLayout
+            android:id="@+id/memoChannelRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/memoPrevChannelButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="切换上一信道"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/memoNextChannelButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="切换下一信道"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- 主控制区：纯黑液晶底色 + 暗金属横分隔条 -->
     <ScrollView
         android:id="@+id/fullPanel"
@@ -284,235 +540,11 @@
         android:fillViewport="true">
 
         <LinearLayout
+            android:id="@+id/fullPanelContent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/ic705_display_black"
             android:orientation="vertical">
-
-            <!-- 3. 频率与模式/步进区 -->
-            <LinearLayout
-                android:id="@+id/coreFreqCard"
-                style="@style/Ic705MainCardDisplay"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <TextView
-                    android:id="@+id/frequencyText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:gravity="center"
-                    android:maxLines="1"
-                    android:singleLine="true"
-                    android:text="@string/frequency_placeholder"
-                    android:textColor="@color/ic705_freq"
-                    android:textSize="@dimen/ic705_freq_text_size"
-                    android:textStyle="bold"
-                    app:autoSizeMaxTextSize="@dimen/ic705_freq_text_size"
-                    app:autoSizeMinTextSize="24sp"
-                    app:autoSizeStepGranularity="2sp"
-                    app:autoSizeTextType="uniform" />
-
-                <!-- 模式行：模式(ICOM蓝)、FIL1、VFO、VFO A、SPLIT、波段(暗炭灰金属) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/modeCycleButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="1.15"
-                        android:background="@drawable/bg_btn_icom_blue"
-                        android:singleLine="true"
-                        android:text="USB"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/filterCycleButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="0.85"
-                        android:singleLine="true"
-                        android:text="FIL1"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/vfoMemoryToggleButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="0.95"
-                        android:singleLine="true"
-                        android:text="VFO"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/vfoButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="0.95"
-                        android:singleLine="true"
-                        android:text="VFO A"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/splitButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="0.9"
-                        android:singleLine="true"
-                        android:text="SPLIT"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/freqInputButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="0.9"
-                        android:singleLine="true"
-                        android:text="波段"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-                </LinearLayout>
-
-                <!-- 步进行（VFO 模式显示） -->
-                <LinearLayout
-                    android:id="@+id/vfoStepRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/stepDownBigButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="1"
-                        android:text="-10k"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/stepDownButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="1"
-                        android:text="-1k"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/stepSelectButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="1.25"
-                        android:text="步进 1k"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/stepUpButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="3dp"
-                        android:layout_weight="1"
-                        android:text="+1k"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/stepUpBigButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="+10k"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="10sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-                </LinearLayout>
-
-                <!-- 存储信道切换（MEMO 模式替换步进微调） -->
-                <LinearLayout
-                    android:id="@+id/memoChannelRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:orientation="horizontal"
-                    android:visibility="gone">
-
-                    <Button
-                        android:id="@+id/memoPrevChannelButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="切换上一信道"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="11sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-
-                    <Button
-                        android:id="@+id/memoNextChannelButton"
-                        style="@style/Ic705MainCompactButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="切换下一信道"
-                        app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                        app:autoSizeMinTextSize="11sp"
-                        app:autoSizeStepGranularity="1sp"
-                        app:autoSizeTextType="uniform" />
-                </LinearLayout>
-            </LinearLayout>
 
             <!-- 4. 可选模块 1：多用表（左 72% 细竖条刻度 + 右 28% 圆角黑底数值汇总箱） -->
             <LinearLayout
@@ -623,9 +655,11 @@
                             android:layout_height="0dp"
                             android:layout_marginBottom="3dp"
                             android:layout_weight="1"
+                            android:paddingStart="3dp"
+                            android:paddingEnd="3dp"
                             android:text="CTR"
                             app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMinTextSize="8sp"
                             app:autoSizeStepGranularity="1sp"
                             app:autoSizeTextType="uniform" />
 
@@ -635,9 +669,11 @@
                             android:layout_width="match_parent"
                             android:layout_height="0dp"
                             android:layout_weight="1"
+                            android:paddingStart="3dp"
+                            android:paddingEnd="3dp"
                             android:text="±50k"
                             app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
-                            app:autoSizeMinTextSize="10sp"
+                            app:autoSizeMinTextSize="8sp"
                             app:autoSizeStepGranularity="1sp"
                             app:autoSizeTextType="uniform" />
                     </LinearLayout>
@@ -676,6 +712,7 @@
 
                     <!-- 第 1 行功能磁贴：PRE / NB / NR -->
                     <LinearLayout
+                        android:id="@+id/funcButtonsRow1"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal">
@@ -721,6 +758,7 @@
 
                     <!-- 第 2 行功能磁贴：ANF / COMP / ATT -->
                     <LinearLayout
+                        android:id="@+id/funcButtonsRow2"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
@@ -759,6 +797,66 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="ATT\nOFF"
+                            app:autoSizeMaxTextSize="@dimen/ic705_tile_text_size"
+                            app:autoSizeMinTextSize="9sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+                    </LinearLayout>
+
+                    <!-- 第 3 行功能磁贴：AGC / VOX / MONI / LOCK -->
+                    <LinearLayout
+                        android:id="@+id/funcButtonsRow3"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/agcButton"
+                            style="@style/Ic705FunctionTile"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="AGC\nMID"
+                            app:autoSizeMaxTextSize="@dimen/ic705_tile_text_size"
+                            app:autoSizeMinTextSize="9sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/voxButton"
+                            style="@style/Ic705FunctionTile"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="VOX\nOFF"
+                            app:autoSizeMaxTextSize="@dimen/ic705_tile_text_size"
+                            app:autoSizeMinTextSize="9sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/moniButton"
+                            style="@style/Ic705FunctionTile"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="MONI\nOFF"
+                            app:autoSizeMaxTextSize="@dimen/ic705_tile_text_size"
+                            app:autoSizeMinTextSize="9sp"
+                            app:autoSizeStepGranularity="1sp"
+                            app:autoSizeTextType="uniform" />
+
+                        <Button
+                            android:id="@+id/lockButton"
+                            style="@style/Ic705FunctionTile"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="LOCK\nOFF"
                             app:autoSizeMaxTextSize="@dimen/ic705_tile_text_size"
                             app:autoSizeMinTextSize="9sp"
                             app:autoSizeStepGranularity="1sp"
@@ -932,6 +1030,27 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
+
+            <!-- 7. 主界面 4 个独立快捷模块（可在功能设置页分别显隐） -->
+            <com.ic705.app.ui.quick.QuickScanCardView
+                android:id="@+id/quickScanCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <com.ic705.app.ui.quick.QuickPeakCardView
+                android:id="@+id/quickPeakCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <com.ic705.app.ui.quick.QuickReplayCardView
+                android:id="@+id/quickReplayCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <com.ic705.app.ui.quick.QuickVoiceSlotsCardView
+                android:id="@+id/quickVoiceSlotsCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
         </LinearLayout>
     </ScrollView>
 

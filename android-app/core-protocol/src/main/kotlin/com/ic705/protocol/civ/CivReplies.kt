@@ -1,5 +1,7 @@
 package com.ic705.protocol.civ
 
+import com.ic705.protocol.scope.ScopeMode
+
 /** 0x26 回帧解出的 VFO 状态。 */
 data class VfoModeState(val mode: Mode, val data: Boolean, val filter: FilterSlot)
 
@@ -91,6 +93,13 @@ object CivReplies {
         return sub to (frame.data[0].toInt() and 0xFF)
     }
 
+    /** 0x16 0x12 回帧：AGC 时间常数档位（01=FAST, 02=MID, 03=SLOW）。 */
+    fun agcMode(frame: CivFrame): AgcMode? {
+        val (sub, value) = function(frame) ?: return null
+        if (sub != CivCommands.FUNC_AGC) return null
+        return AgcMode.fromWire(value)
+    }
+
     /** 0x11 回帧：衰减器 dB。 */
     fun attenuator(frame: CivFrame): Int? {
         if (frame.command != 0x11 || frame.data.isEmpty()) return null
@@ -102,6 +111,28 @@ object CivReplies {
         if (frame.command != 0x1A || frame.subCommand != 0x03) return null
         if (frame.data.isEmpty()) return null
         return Bcd.decodeByte(frame.data[0])
+    }
+
+    /** 0x27 0x14 回帧：频谱模式（0000=CENTER, 0001=FIX, 0002=SCROLL-C, 0003=SCROLL-F）。 */
+    fun scopeMode(frame: CivFrame): ScopeMode? {
+        if (frame.command != 0x27 || frame.subCommand != CivCommands.SCOPE_MODE) return null
+        val raw = when (frame.data.size) {
+            1 -> Bcd.decodeByte(frame.data[0])
+            2 -> Bcd.decodeLevel(frame.data)
+            else -> null
+        } ?: return null
+        return ScopeMode.fromWire(raw)
+    }
+
+    /** 0x27 0x16 回帧：FIX 边缘号（0001..0004）。 */
+    fun scopeEdgeNumber(frame: CivFrame): Int? {
+        if (frame.command != 0x27 || frame.subCommand != CivCommands.SCOPE_EDGE_NUMBER) return null
+        val raw = when (frame.data.size) {
+            1 -> Bcd.decodeByte(frame.data[0])
+            2 -> Bcd.decodeLevel(frame.data)
+            else -> null
+        } ?: return null
+        return raw.takeIf { it in 1..4 }
     }
 
     /** 0xFB = 电台确认 OK；0xFA = NG。 */

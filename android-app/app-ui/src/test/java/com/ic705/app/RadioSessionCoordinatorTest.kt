@@ -1,5 +1,9 @@
 package com.ic705.app
 
+import com.ic705.audio.AudioCaptureSource
+import com.ic705.audio.AudioConfig
+import com.ic705.audio.AudioPlaybackSink
+import com.ic705.audio.HalfDuplexAudioEngine
 import com.ic705.hardware.CustomKeyAction
 import com.ic705.hardware.CustomSlotConfig
 import com.ic705.hardware.PttKeyEvent
@@ -14,12 +18,14 @@ import com.ic705.protocol.civ.Frequency
 import com.ic705.protocol.civ.Mode
 import com.ic705.protocol.civ.RepeaterPresets
 import com.ic705.protocol.civ.ToneMode
+import com.ic705.protocol.scope.ScopeMode
 import com.ic705.protocol.state.PttRequestResult
 import com.ic705.protocol.state.PttSource
 import com.ic705.protocol.state.TxAbortReason
 import com.ic705.protocol.state.TxCommand
 import com.ic705.protocol.state.TxSafetyConfig
 import com.ic705.protocol.state.TxState
+import com.ic705.protocol.transport.AudioTransport
 import com.ic705.protocol.transport.LinkState
 import com.ic705.protocol.transport.PttCommandChannel
 import com.ic705.protocol.transport.RadioTransport
@@ -63,6 +69,7 @@ class RadioSessionCoordinatorTest {
 
         val sentFrames = mutableListOf<CivFrame>()
         val dispatchedPtt = mutableListOf<TxCommand>()
+        var throwOnNextFreqSend = false
 
         override suspend fun connect(config: TransportConfig): Boolean {
             mutableState.value = LinkState.READY
@@ -74,6 +81,10 @@ class RadioSessionCoordinatorTest {
         }
 
         override suspend fun send(frame: CivFrame): Boolean {
+            if (throwOnNextFreqSend && frame.command == 0x05) {
+                throwOnNextFreqSend = false
+                throw IllegalStateException("simulated freq send failure")
+            }
             sentFrames += frame
             return true
         }
@@ -149,7 +160,7 @@ class RadioSessionCoordinatorTest {
             )
 
             coordinator.setModuleVisibility(showMeters = true, showScope = true, showFunctionsAndLevels = true)
-            coordinator.connect(fake, TransportConfig.Wifi(host = "192.168.59.1", user = "testuser", password = "testpass"))
+            coordinator.connect(fake, TransportConfig.Wifi(host = "192.0.2.10", user = "ic705", password = "123"))
             scope.runCurrent()
             assertEquals(0xB4, coordinator.uiState.value.radioCivAddress)
 
@@ -275,7 +286,7 @@ class RadioSessionCoordinatorTest {
             }
 
             coordinator.setModuleVisibility(showMeters = true, showScope = true, showFunctionsAndLevels = true)
-            coordinator.connect(fake, TransportConfig.Wifi(host = "192.168.59.1", user = "testuser", password = "testpass"))
+            coordinator.connect(fake, TransportConfig.Wifi(host = "192.0.2.10", user = "ic705", password = "123"))
             // 推进时间完成 11 条初始查询（11 * 45ms = 495ms）并触发频谱订阅与仪表轮询
             scope.advanceTimeBy(700L)
             scope.runCurrent()
@@ -674,6 +685,1016 @@ class RadioSessionCoordinatorTest {
                 )
             )
             scope.runCurrent()
+            assertEquals(TxState.Idle, coordinator.uiState.value.txState)
+            assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun scopeModeCyclesFourModesAndAutoScrollFOnSentinelAndPeak() = runTest {
+        var now = 1_000L
+        withCoordinator(clock = { now }) { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+
+            // 1. 主界面四模式循环：CTR -> FIX -> SCR-F -> SCR-C -> CTR，且不写 27 1E
+            assertEquals(ScopeMode.CENTER, coordinator.uiState.value.scopeMode)
+            coordinator.toggleScopeMode()
+            scope.runCurrent()
+            assertEquals(ScopeMode.FIXED, coordinator.uiState.value.scopeMode)
+            coordinator.toggleScopeMode()
+            scope.runCurrent()
+            assertEquals(ScopeMode.SCROLL_F, coordinator.uiState.value.scopeMode)
+            coordinator.toggleScopeMode()
+            scope.runCurrent()
+            assertEquals(ScopeMode.SCROLL_C, coordinator.uiState.value.scopeMode)
+            coordinator.toggleScopeMode()
+            scope.runCurrent()
+            assertEquals(ScopeMode.CENTER, coordinator.uiState.value.scopeMode)
+
+            val modeFrames = wifi.sentFrames.filter { it.command == 0x27 && it.subCommand == 0x14 && it.data.isNotEmpty() }
+            assertEquals(
+                listOf(0x01, 0x03, 0x02, 0x00),
+                modeFrames.map { it.data[1].toInt() and 0xFF }
+            )
+            assertTrue(wifi.sentFrames.none { it.command == 0x27 && it.subCommand == 0x1E })
+
+            // 2. 开启哨兵（当前 CENTER）自动缓存 CENTER 并切 SCROLL-F；关闭后恢复 CENTER
+            wifi.sentFrames.clear()
+            assertTrue(coordinator.setSentinelEnabled(true))
+            scope.runCurrent()
+            assertEquals(ScopeMode.SCROLL_F, coordinator.uiState.value.scopeMode)
+            assertEquals(
+                listOf(0x03),
+                wifi.sentFrames.filter { it.command == 0x27 && it.subCommand == 0x14 && it.data.isNotEmpty() }
+                    .map { it.data[1].toInt() and 0xFF }
+            )
+
+            wifi.sentFrames.clear()
+            assertTrue(coordinator.setSentinelEnabled(false))
+            scope.runCurrent()
+            assertEquals(ScopeMode.CENTER, coordinator.uiState.value.scopeMode)
+            assertEquals(
+                listOf(0x00),
+                wifi.sentFrames.filter { it.command == 0x27 && it.subCommand == 0x14 && it.data.isNotEmpty() }
+                    .map { it.data[1].toInt() and 0xFF }
+            )
+
+            // 3. outOfRange 的 FIX 下开启哨兵同样切至 SCROLL-F，关闭恢复 FIX
+            wifi.mutableIncoming.emit(CivFrame(0xE0, 0xA4, 0x27, 0x14, byteArrayOf(0x00, 0x01)))
+            // 构造一帧 27 00 outOfRange=1 的 FIX 扫频回包
+            val outOfRangeData = ByteArray(15)
+            outOfRangeData[0] = 0x00
+            outOfRangeData[1] = 0x01
+            outOfRangeData[2] = 0x01
+            outOfRangeData[3] = 0x01 // FIXED
+            System.arraycopy(Frequency.encode(14_000_000L), 0, outOfRangeData, 4, 5)
+            System.arraycopy(Frequency.encode(14_350_000L), 0, outOfRangeData, 9, 5)
+            outOfRangeData[14] = 0x01 // outOfRange = true
+            wifi.mutableIncoming.emit(CivFrame(0xE0, 0xA4, 0x27, 0x00, outOfRangeData))
+            scope.runCurrent()
+            assertEquals(ScopeMode.FIXED, coordinator.uiState.value.scopeMode)
+
+            wifi.sentFrames.clear()
+            assertTrue(coordinator.setSentinelEnabled(true))
+            scope.runCurrent()
+            assertEquals(ScopeMode.SCROLL_F, coordinator.uiState.value.scopeMode)
+            assertTrue(coordinator.setSentinelEnabled(false))
+            scope.runCurrent()
+            assertEquals(ScopeMode.FIXED, coordinator.uiState.value.scopeMode)
+
+            // 4. CENTER 下触发寻峰也会缓存 CENTER 并切至 SCROLL-F；关闭频谱后恢复 CENTER
+            wifi.mutableIncoming.emit(CivFrame(0xE0, 0xA4, 0x27, 0x14, byteArrayOf(0x00, 0x00)))
+            scope.runCurrent()
+            assertEquals(ScopeMode.CENTER, coordinator.uiState.value.scopeMode)
+            coordinator.jumpToMaxPeak()
+            scope.runCurrent()
+            assertEquals(ScopeMode.SCROLL_F, coordinator.uiState.value.scopeMode)
+            coordinator.toggleScopeEnabled()
+            scope.runCurrent()
+            assertEquals(ScopeMode.CENTER, coordinator.uiState.value.scopeMode)
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun planAFixEdge4TracksOutOfWindowWith1500msThrottleAndRestoresOriginalMode() = runTest {
+        var now = 10_000L
+        withCoordinator(clock = { now }) { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+
+            // 默认方案 B
+            assertEquals(PeakWindowStrategy.PLAN_B_SCROLL_F, coordinator.uiState.value.peakWindowStrategy)
+
+            // 设置当前 VFO 为 14.074 MHz，切换为方案 A
+            coordinator.setFrequency(14_074_000L)
+            coordinator.togglePeakWindowStrategy()
+            scope.runCurrent()
+            assertEquals(PeakWindowStrategy.PLAN_A_FIX_EDGE_4, coordinator.uiState.value.peakWindowStrategy)
+
+            // 开启哨兵：缓存 CENTER，下发 27 1E (Edge4 13.574~14.574) -> 27 16 (0004) -> 27 14 (0001 FIX)
+            wifi.sentFrames.clear()
+            assertTrue(coordinator.setSentinelEnabled(true))
+            scope.runCurrent()
+            assertEquals(ScopeMode.FIXED, coordinator.uiState.value.scopeMode)
+            assertTrue(wifi.sentFrames.any { it.command == 0x27 && it.subCommand == 0x1E && it.data[1].toInt() == 0x04 })
+            assertTrue(wifi.sentFrames.any { it.command == 0x27 && it.subCommand == 0x16 && it.data[1].toInt() == 0x04 })
+            assertTrue(wifi.sentFrames.any { it.command == 0x27 && it.subCommand == 0x14 && it.data[1].toInt() == 0x01 })
+
+            // 窗口内加减频严禁重写 27 1E
+            wifi.sentFrames.clear()
+            now += 500L
+            coordinator.setFrequency(14_250_000L)
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.none { it.command == 0x27 && it.subCommand == 0x1E })
+
+            // 移出窗口但在 1500ms 节流内（累计 1000ms < 1500ms）不重发 27 1E
+            now += 500L
+            coordinator.setFrequency(14_700_000L)
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.none { it.command == 0x27 && it.subCommand == 0x1E })
+
+            // 超过 1500ms 后（累计 2000ms >= 1500ms）触发重居中翻页
+            now += 1_000L
+            coordinator.setFrequency(14_710_000L)
+            scope.runCurrent()
+            assertEquals(1, wifi.sentFrames.count { it.command == 0x27 && it.subCommand == 0x1E })
+
+            // 关闭哨兵恢复原模式 CENTER
+            wifi.sentFrames.clear()
+            assertTrue(coordinator.setSentinelEnabled(false))
+            scope.runCurrent()
+            assertEquals(ScopeMode.CENTER, coordinator.uiState.value.scopeMode)
+            assertTrue(wifi.sentFrames.any { it.command == 0x27 && it.subCommand == 0x14 && it.data[1].toInt() == 0x00 })
+        }
+    }
+
+    private suspend fun emitMockSweepWithPeak(
+        wifi: FakeTransport,
+        centerHz: Long,
+        halfSpanHz: Long,
+        peakIdx: Int
+    ) {
+        val frameData = ByteArray(15 + 475) { 10 }
+        frameData[0] = 0x00
+        frameData[1] = 0x01 // seq = 1
+        frameData[2] = 0x01 // max = 1
+        frameData[3] = 0x00 // CENTER
+        System.arraycopy(Frequency.encode(centerHz), 0, frameData, 4, 5)
+        System.arraycopy(Frequency.encode(halfSpanHz), 0, frameData, 9, 5)
+        frameData[14] = 0x00 // in-range
+        for (i in (peakIdx - 3)..(peakIdx + 3)) {
+            if (i in 0 until 475) frameData[15 + i] = 120
+        }
+        wifi.mutableIncoming.emit(CivFrame(0xE0, 0xA4, 0x27, 0x00, frameData))
+    }
+
+    @Test
+    fun repeatedToggleSentinelPreservesAutoJumpAndResetsLock() = runTest {
+        var now = 10_000L
+        withCoordinator(clock = { now }) { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+
+            coordinator.setFrequency(14_020_000L)
+            coordinator.setSentinelAutoJumpEnabled(true)
+            assertTrue(coordinator.setSentinelEnabled(true))
+            scope.runCurrent()
+
+            // 第一次开启：喂入有强峰的扫频帧，触发自动跳频
+            wifi.sentFrames.clear()
+            now += 300L
+            emitMockSweepWithPeak(wifi, centerHz = 14_050_000L, halfSpanHz = 50_000L, peakIdx = 350)
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.any { it.command == 0x05 })
+
+            // 重复关闭再开启：autoJumpEnabled 保持开启，单飞锁与冷却复位，再次喂帧仍能立即跳频
+            assertTrue(coordinator.setSentinelEnabled(false))
+            assertTrue(coordinator.uiState.value.sentinelAutoJumpEnabled)
+            assertTrue(coordinator.setSentinelEnabled(true))
+            scope.runCurrent()
+
+            coordinator.setFrequency(14_020_000L)
+            now += 2_500L // 越过手动让行期
+            wifi.sentFrames.clear()
+            emitMockSweepWithPeak(wifi, centerHz = 14_050_000L, halfSpanHz = 50_000L, peakIdx = 350)
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.any { it.command == 0x05 })
+        }
+    }
+
+    @Test
+    fun manualFrequencyChangeYieldsBrieflyThenResumesAutoJump() = runTest {
+        var now = 20_000L
+        withCoordinator(clock = { now }) { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+
+            coordinator.setSentinelAutoJumpEnabled(true)
+            assertTrue(coordinator.setSentinelEnabled(true))
+            scope.runCurrent()
+
+            // 手动改频触发 2s 让行冷却
+            coordinator.setFrequency(14_020_000L)
+            scope.runCurrent()
+            wifi.sentFrames.clear()
+
+            // 1s 内（让行期内）不触发自动跳频，且 autoJumpEnabled 仍为 true
+            now += 1_000L
+            emitMockSweepWithPeak(wifi, centerHz = 14_050_000L, halfSpanHz = 50_000L, peakIdx = 350)
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.none { it.command == 0x05 })
+            assertTrue(coordinator.uiState.value.sentinelAutoJumpEnabled)
+
+            // 超过 2s 让行期后自动恢复跳频
+            now += 1_500L
+            emitMockSweepWithPeak(wifi, centerHz = 14_050_000L, halfSpanHz = 50_000L, peakIdx = 350)
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.any { it.command == 0x05 })
+        }
+    }
+
+    @Test
+    fun sentinelInFlightSendFailureReleasesLockForNextJump() = runTest {
+        var now = 30_000L
+        withCoordinator(clock = { now }) { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+
+            coordinator.setFrequency(14_020_000L)
+            coordinator.setSentinelAutoJumpEnabled(true)
+            assertTrue(coordinator.setSentinelEnabled(true))
+            scope.runCurrent()
+
+            // 第一次发送抛异常，单飞锁必须释放（先越过 setFrequency 的 2s 让行期）
+            wifi.throwOnNextFreqSend = true
+            now += 2_500L
+            emitMockSweepWithPeak(wifi, centerHz = 14_050_000L, halfSpanHz = 50_000L, peakIdx = 350)
+            scope.runCurrent()
+
+            // 冷却后下一帧出现另一强峰（peakIdx=120）应能正常再次触发跳频
+            now += 1_200L
+            wifi.sentFrames.clear()
+            emitMockSweepWithPeak(wifi, centerHz = 14_050_000L, halfSpanHz = 50_000L, peakIdx = 120)
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.any { it.command == 0x05 })
+        }
+    }
+
+    @Test
+    fun squelchClosedImmediatelyResumesSentinelJumpOnCachedSweep() = runTest {
+        var now = 40_000L
+        withCoordinator(clock = { now }) { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+
+            coordinator.setFrequency(14_020_000L)
+            coordinator.setSentinelAutoJumpEnabled(true)
+            assertTrue(coordinator.setSentinelEnabled(true))
+            scope.runCurrent()
+
+            // 静噪打开：驻留不跳频，但缓存最新扫频帧
+            wifi.mutableIncoming.emit(CivFrame(0xE0, 0xA4, 0x15, 0x01, byteArrayOf(0x01)))
+            scope.runCurrent()
+            wifi.sentFrames.clear()
+            now += 200L
+            emitMockSweepWithPeak(wifi, centerHz = 14_050_000L, halfSpanHz = 50_000L, peakIdx = 350)
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.none { it.command == 0x05 })
+
+            // 静噪闭合（15 01=00）：无需新扫频、无需等冷却，立即复用缓存帧跳频
+            wifi.mutableIncoming.emit(CivFrame(0xE0, 0xA4, 0x15, 0x01, byteArrayOf(0x00)))
+            scope.runCurrent()
+            assertTrue(wifi.sentFrames.any { it.command == 0x05 })
+        }
+    }
+
+    private class FakeAudioWifiTransport : RadioTransport, PttCommandChannel, AudioTransport {
+        val mutableState = MutableStateFlow(LinkState.DISCONNECTED)
+        override val state: StateFlow<LinkState> = mutableState
+        override val kind: TransportKind = TransportKind.WIFI_UDP
+        override val capabilities: TransportCapabilities = TransportCapabilities(audio = true, scope = true)
+        override val radioCivAddress: Int = CivFrame.ADDRESS_IC705
+        override val logs: SharedFlow<TransportLog> = MutableSharedFlow(extraBufferCapacity = 32)
+        val mutableIncoming = MutableSharedFlow<CivFrame>(extraBufferCapacity = 32)
+        override val incoming: SharedFlow<CivFrame> = mutableIncoming
+        val mutableHeartbeats = MutableSharedFlow<Long>(extraBufferCapacity = 32)
+        override val heartbeats: SharedFlow<Long> = mutableHeartbeats
+        override val incomingAudio: SharedFlow<ByteArray> = MutableSharedFlow(extraBufferCapacity = 32)
+
+        val dispatchedPtt = mutableListOf<TxCommand>()
+        val sentAudioFrames = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+
+        override suspend fun connect(config: TransportConfig): Boolean {
+            mutableState.value = LinkState.READY
+            return true
+        }
+        override suspend fun disconnect() {
+            mutableState.value = LinkState.DISCONNECTED
+        }
+        override suspend fun send(frame: CivFrame): Boolean = true
+        override fun dispatch(command: TxCommand) {
+            dispatchedPtt += command
+        }
+        override fun sendAudio(pcm: ByteArray): Boolean {
+            sentAudioFrames += pcm
+            return true
+        }
+    }
+
+    private class NoopPlaybackSink : AudioPlaybackSink {
+        override fun open() = Unit
+        override fun write(pcm: ByteArray): Int = pcm.size
+        override fun muteAndFlush() = Unit
+        override fun unmute() = Unit
+        override fun close() = Unit
+    }
+
+    private class BlockingFakeCaptureSource : AudioCaptureSource {
+        @Volatile var aborted = false
+        override fun open() { aborted = false }
+        override fun readFrame(buffer: ByteArray): Int {
+            while (!aborted) {
+                try {
+                    Thread.sleep(5)
+                } catch (_: InterruptedException) {
+                    return 0
+                }
+            }
+            return 0
+        }
+        override fun abort() { aborted = true }
+        override fun close() { aborted = true }
+    }
+
+    private fun awaitCondition(timeoutMs: Long = 1500L, predicate: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (predicate()) return true
+            Thread.sleep(10)
+        }
+        return predicate()
+    }
+
+    @Test
+    fun postTailPlaysThenReleasesPttNormally() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = TestScope(dispatcher)
+        val audioEngine = HalfDuplexAudioEngine(
+            sinkFactory = { NoopPlaybackSink() },
+            sourceFactory = { BlockingFakeCaptureSource() },
+            scope = scope,
+            setAudioThreadPriority = {}
+        )
+        var now = 1_000L
+        val coordinator = RadioSessionCoordinator(
+            clock = { now },
+            scope = scope,
+            audioEngine = audioEngine
+        )
+        try {
+            val wifi = FakeAudioWifiTransport()
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(now)
+            scope.runCurrent()
+
+            coordinator.setTxTailPrefs(
+                TxTailPrefs(enabled = true, modeId = "classic", timingId = "post", classicToneId = "roger", levelPercent = 55),
+                persist = false
+            )
+            assertEquals(PttRequestResult.STARTED, coordinator.onPttPressed(PttSource.PTT_BUTTON))
+            scope.runCurrent()
+            assertTrue(coordinator.uiState.value.txState is TxState.Transmitting)
+            // 等待音频采集线程真正启动
+            Thread.sleep(60)
+
+            // 松开 PTT：应先进入尾音播放，暂不发 0x1C 00 00
+            coordinator.onPttReleased()
+            assertTrue(coordinator.uiState.value.txTailPlaying)
+            assertTrue(wifi.dispatchedPtt.none { !it.pttOn })
+
+            // 等待真实尾音播完后自动调用 txController.onPttReleased() 下发 OFF
+            assertTrue(awaitCondition(1500L) { wifi.dispatchedPtt.any { !it.pttOn } })
+            assertFalse(coordinator.uiState.value.txTailPlaying)
+            assertTrue(coordinator.uiState.value.txState is TxState.Idle)
+        } finally {
+            audioEngine.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun rePressPttDuringTailCancelsTailAndKeepsTransmitting() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = TestScope(dispatcher)
+        val audioEngine = HalfDuplexAudioEngine(
+            sinkFactory = { NoopPlaybackSink() },
+            sourceFactory = { BlockingFakeCaptureSource() },
+            scope = scope,
+            setAudioThreadPriority = {}
+        )
+        var now = 1_000L
+        val coordinator = RadioSessionCoordinator(
+            clock = { now },
+            scope = scope,
+            audioEngine = audioEngine
+        )
+        try {
+            val wifi = FakeAudioWifiTransport()
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(now)
+            scope.runCurrent()
+
+            coordinator.setTxTailPrefs(
+                TxTailPrefs(enabled = true, modeId = "classic", timingId = "post", classicToneId = "quindar", levelPercent = 55),
+                persist = false
+            )
+            assertEquals(PttRequestResult.STARTED, coordinator.onPttPressed(PttSource.PTT_BUTTON))
+            scope.runCurrent()
+            Thread.sleep(60)
+
+            coordinator.onPttReleased()
+            assertTrue(coordinator.uiState.value.txTailPlaying)
+
+            // 尾音期间二次按下 PTT：取消尾音，TxController 全程保持发射不断连
+            val second = coordinator.onPttPressed(PttSource.PTT_BUTTON)
+            assertEquals(PttRequestResult.ALREADY_TRANSMITTING, second)
+            assertFalse(coordinator.uiState.value.txTailPlaying)
+            assertTrue(coordinator.uiState.value.txState is TxState.Transmitting)
+            assertTrue(wifi.dispatchedPtt.none { !it.pttOn })
+        } finally {
+            audioEngine.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun totDuringTailAbortsTailImmediately() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = TestScope(dispatcher)
+        val audioEngine = HalfDuplexAudioEngine(
+            sinkFactory = { NoopPlaybackSink() },
+            sourceFactory = { BlockingFakeCaptureSource() },
+            scope = scope,
+            setAudioThreadPriority = {}
+        )
+        var now = 1_000L
+        val coordinator = RadioSessionCoordinator(
+            clock = { now },
+            safetyConfig = TxSafetyConfig(totMs = 5_000L, heartbeatTimeoutMs = 10_000L),
+            scope = scope,
+            audioEngine = audioEngine
+        )
+        try {
+            val wifi = FakeAudioWifiTransport()
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(now)
+            scope.runCurrent()
+
+            coordinator.setTxTailPrefs(
+                TxTailPrefs(enabled = true, modeId = "classic", timingId = "post", classicToneId = "quindar", levelPercent = 55),
+                persist = false
+            )
+            assertEquals(PttRequestResult.STARTED, coordinator.onPttPressed(PttSource.PTT_BUTTON))
+            scope.runCurrent()
+            Thread.sleep(60)
+
+            coordinator.onPttReleased()
+            assertTrue(coordinator.uiState.value.txTailPlaying)
+
+            // 推进时钟触发 TOT：必须立即中断尾音并进入 Aborted(TOT) + 下发 OFF
+            now += 5_500L
+            scope.advanceTimeBy(300L)
+            scope.runCurrent()
+            assertFalse(coordinator.uiState.value.txTailPlaying)
+            val txState = coordinator.uiState.value.txState
+            assertTrue(txState is TxState.Aborted && txState.reason == TxAbortReason.TOT)
+            assertTrue(wifi.dispatchedPtt.any { !it.pttOn })
+        } finally {
+            audioEngine.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun autoReconnect_enabled_recoversToReadyWithBackoffAndKeepsRxIdle() = runTest {
+        withCoordinator { coordinator, scope ->
+            val created = mutableListOf<FakeTransport>()
+            val first = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.transportFactory = {
+                FakeTransport(
+                    kind = TransportKind.WIFI_UDP,
+                    capabilities = TransportCapabilities(audio = true, scope = true)
+                ).also { created += it }
+            }
+            coordinator.setAutoReconnectEnabled(true, persist = false)
+            coordinator.connect(first, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+            assertEquals(LinkState.READY, coordinator.uiState.value.linkState)
+
+            // 模拟意外掉线（非主动断开）
+            first.mutableState.value = LinkState.DISCONNECTED
+            scope.runCurrent()
+            assertEquals(LinkState.RECONNECTING, coordinator.uiState.value.linkState)
+            assertEquals(1, coordinator.uiState.value.reconnectAttempt)
+            assertTrue(coordinator.uiState.value.reconnectStatusText?.contains("第 1 次") == true)
+
+            // 推进 1s 退避计时后完成重连并回到安全接收态 Idle
+            scope.advanceTimeBy(1_100L)
+            scope.runCurrent()
+            assertEquals(1, created.size)
+            assertEquals(LinkState.READY, coordinator.uiState.value.linkState)
+            assertEquals(0, coordinator.uiState.value.reconnectAttempt)
+            assertEquals(null, coordinator.uiState.value.reconnectStatusText)
+            assertTrue(coordinator.uiState.value.txState !is TxState.Transmitting)
+        }
+    }
+
+    @Test
+    fun autoReconnect_disabled_doesNotReconnectOnDrop() = runTest {
+        withCoordinator { coordinator, scope ->
+            var factoryCalls = 0
+            val first = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.transportFactory = {
+                factoryCalls++
+                FakeTransport(
+                    kind = TransportKind.WIFI_UDP,
+                    capabilities = TransportCapabilities(audio = true, scope = true)
+                )
+            }
+            coordinator.setAutoReconnectEnabled(false, persist = false)
+            coordinator.connect(first, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+            assertEquals(LinkState.READY, coordinator.uiState.value.linkState)
+
+            first.mutableState.value = LinkState.DISCONNECTED
+            scope.advanceTimeBy(15_000L)
+            scope.runCurrent()
+            assertEquals(0, factoryCalls)
+            assertEquals(LinkState.DISCONNECTED, coordinator.uiState.value.linkState)
+        }
+    }
+
+    @Test
+    fun autoReconnect_manualDisconnectImmediatelyCancelsReconnect() = runTest {
+        withCoordinator { coordinator, scope ->
+            var factoryCalls = 0
+            val first = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.transportFactory = {
+                factoryCalls++
+                FakeTransport(
+                    kind = TransportKind.WIFI_UDP,
+                    capabilities = TransportCapabilities(audio = true, scope = true)
+                )
+            }
+            coordinator.setAutoReconnectEnabled(true, persist = false)
+            coordinator.connect(first, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+
+            first.mutableState.value = LinkState.DISCONNECTED
+            scope.runCurrent()
+            assertEquals(LinkState.RECONNECTING, coordinator.uiState.value.linkState)
+
+            // 重连等待期间用户点击「断开」→ 立即取消重连并落回 DISCONNECTED
+            coordinator.disconnect()
+            scope.advanceTimeBy(15_000L)
+            scope.runCurrent()
+            assertEquals(0, factoryCalls)
+            assertEquals(LinkState.DISCONNECTED, coordinator.uiState.value.linkState)
+            assertEquals(null, coordinator.uiState.value.reconnectStatusText)
+        }
+    }
+
+    @Test
+    fun autoReconnect_fatalErrorDoesNotEnterReconnectLoop() = runTest {
+        withCoordinator { coordinator, scope ->
+            var factoryCalls = 0
+            val first = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.transportFactory = {
+                factoryCalls++
+                FakeTransport(
+                    kind = TransportKind.WIFI_UDP,
+                    capabilities = TransportCapabilities(audio = true, scope = true)
+                )
+            }
+            coordinator.setAutoReconnectEnabled(true, persist = false)
+            coordinator.connect(first, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+
+            // 致命错误（密码错误 / 电台占线 / 无蓝牙权限或适配器）绝不进入死循环
+            first.mutableState.value = LinkState.FAILED
+            scope.advanceTimeBy(15_000L)
+            scope.runCurrent()
+            assertEquals(0, factoryCalls)
+            assertEquals(LinkState.FAILED, coordinator.uiState.value.linkState)
+            assertEquals(null, coordinator.uiState.value.reconnectStatusText)
+        }
+    }
+
+    @Test
+    fun wifiWatchdog_kicksOutZombieReadyAndTriggersAutoReconnect() = runTest {
+        var now = 10_000L
+        withCoordinator(clock = { now }) { coordinator, scope ->
+            val created = mutableListOf<FakeTransport>()
+            val zombie = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.transportFactory = {
+                FakeTransport(
+                    kind = TransportKind.WIFI_UDP,
+                    capabilities = TransportCapabilities(audio = true, scope = true)
+                ).also { created += it }
+            }
+            coordinator.setAutoReconnectEnabled(true, persist = false)
+            coordinator.connect(zombie, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+            assertEquals(LinkState.READY, coordinator.uiState.value.linkState)
+
+            // 模拟假在线：transport.state 始终死守 READY，但超过 4500ms 无任何心跳/CI-V 回包
+            now += 5_000L
+            scope.advanceTimeBy(250L)
+            scope.runCurrent()
+
+            assertEquals(LinkState.RECONNECTING, coordinator.uiState.value.linkState)
+            assertEquals(1, coordinator.uiState.value.reconnectAttempt)
+
+            // 退避 1s 后成功重连到新实例 READY
+            scope.advanceTimeBy(1_100L)
+            scope.runCurrent()
+            assertEquals(1, created.size)
+            assertEquals(LinkState.READY, coordinator.uiState.value.linkState)
+            assertEquals(0, coordinator.uiState.value.reconnectAttempt)
+        }
+    }
+
+    private class ScriptedReconnectTransport(
+        private val mode: String
+    ) : RadioTransport, PttCommandChannel {
+        val mutableState = MutableStateFlow(LinkState.DISCONNECTED)
+        override val state: StateFlow<LinkState> = mutableState
+        override val kind: TransportKind = TransportKind.WIFI_UDP
+        override val capabilities: TransportCapabilities = TransportCapabilities(audio = true, scope = true)
+        override val radioCivAddress: Int = CivFrame.ADDRESS_IC705
+        override val logs: SharedFlow<TransportLog> = MutableSharedFlow(extraBufferCapacity = 32)
+        override val incoming: SharedFlow<CivFrame> = MutableSharedFlow(extraBufferCapacity = 32)
+        override val heartbeats: SharedFlow<Long> = MutableSharedFlow(extraBufferCapacity = 32)
+        var disconnectCalled = false
+
+        override suspend fun connect(config: TransportConfig): Boolean {
+            return when (mode) {
+                "hang" -> {
+                    mutableState.value = LinkState.DISCOVERING
+                    kotlinx.coroutines.delay(60_000L)
+                    false
+                }
+                "fail_transient" -> {
+                    mutableState.value = LinkState.RECONNECTING
+                    false
+                }
+                else -> {
+                    mutableState.value = LinkState.READY
+                    true
+                }
+            }
+        }
+
+        override suspend fun disconnect() {
+            disconnectCalled = true
+            mutableState.value = LinkState.DISCONNECTED
+        }
+
+        override suspend fun send(frame: CivFrame): Boolean = true
+        override fun dispatch(command: TxCommand) = Unit
+    }
+
+    @Test
+    fun autoReconnect_transientTimeoutAndFailure_retriesWithBackoffAndRecovers() = runTest {
+        withCoordinator { coordinator, scope ->
+            val first = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            val attempt1 = ScriptedReconnectTransport("hang")
+            val attempt2 = ScriptedReconnectTransport("fail_transient")
+            val attempt3 = ScriptedReconnectTransport("succeed")
+            val queue = ArrayDeque(listOf(attempt1, attempt2, attempt3))
+            coordinator.transportFactory = { queue.removeFirstOrNull() }
+
+            coordinator.setAutoReconnectEnabled(true, persist = false)
+            coordinator.connect(first, TransportConfig.Wifi(host = "192.168.1.10", user = "u", password = "p"))
+            scope.runCurrent()
+            assertEquals(LinkState.READY, coordinator.uiState.value.linkState)
+
+            first.mutableState.value = LinkState.DISCONNECTED
+            scope.runCurrent()
+            assertEquals(LinkState.RECONNECTING, coordinator.uiState.value.linkState)
+
+            // 第 1 次（1s 退避）挂死，8s 超时后强制清理旧实例；第 2 次（2s 退避）瞬态失败；第 3 次（4s 退避）恢复 READY
+            scope.advanceTimeBy(1_050L)
+            scope.runCurrent()
+            scope.advanceTimeBy(8_100L)
+            scope.runCurrent()
+            assertTrue("挂死实例必须被强制 disconnect 清理", attempt1.disconnectCalled)
+
+            scope.advanceTimeBy(2_100L)
+            scope.runCurrent()
+            assertEquals(LinkState.RECONNECTING, coordinator.uiState.value.linkState)
+
+            scope.advanceTimeBy(4_100L)
+            scope.runCurrent()
+            assertEquals(LinkState.READY, coordinator.uiState.value.linkState)
+            assertEquals(0, coordinator.uiState.value.reconnectAttempt)
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun voiceTxSlot_clearsOnLinkLostAndDisconnectAndAllowsSubsequentPtt() = runTest {
+        withCoordinator { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.59.1", user = "u", password = "p"))
+            scope.advanceTimeBy(700L)
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(1000L)
+            scope.runCurrent()
+
+            coordinator.setTxAudioSlot(1, "content://audio/t1", "CQ.wav")
+            assertEquals(PttRequestResult.STARTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertEquals(1, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(com.ic705.audio.TxAudioSourceKind.LOCAL_AUDIO_FILE, coordinator.uiState.value.txAudioSourceMode)
+
+            // 1. 链路断开：槽位必须立即清零、音源还原 MIC
+            wifi.mutableState.value = LinkState.DISCONNECTED
+            scope.runCurrent()
+            assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(0L, coordinator.uiState.value.activeVoiceTxSessionId)
+            assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)
+            assertTrue(coordinator.uiState.value.txState is TxState.Aborted)
+
+            // 2. 链路恢复后松开 Aborted 锁，主 PTT 与 T1 必须能正常重新发射
+            coordinator.onPttReleased()
+            wifi.mutableState.value = LinkState.READY
+            wifi.mutableHeartbeats.emit(1200L)
+            scope.runCurrent()
+            assertEquals(TxState.Idle, coordinator.uiState.value.txState)
+            assertEquals(PttRequestResult.STARTED, coordinator.onPttPressed())
+            coordinator.onPttReleased()
+            scope.runCurrent()
+
+            // 3. 再次发射 T1 后调用 disconnect()，同样必须清槽归位
+            wifi.mutableHeartbeats.emit(1400L)
+            scope.runCurrent()
+            assertEquals(PttRequestResult.STARTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertEquals(1, coordinator.uiState.value.activeVoiceTxSlot)
+            coordinator.disconnect()
+            scope.runCurrent()
+            assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(0L, coordinator.uiState.value.activeVoiceTxSessionId)
+            assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun voiceTxSlot_autoClearsOnTotAbortViaSyncTxStateToUi() = runTest {
+        var now = 1_000L
+        withCoordinator(clock = { now }) { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.59.1", user = "u", password = "p"))
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(now)
+            scope.runCurrent()
+
+            coordinator.setTxAudioSlot(1, "content://audio/t1", "CQ.wav")
+            assertEquals(PttRequestResult.STARTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertTrue(coordinator.uiState.value.txState is TxState.Transmitting)
+            assertEquals(1, coordinator.uiState.value.activeVoiceTxSlot)
+
+            // 推进时钟超过 TOT (180_000ms) 并保持心跳有效，验证 txTickerJob 推进后自动归位
+            now += 181_000L
+            wifi.mutableHeartbeats.emit(now)
+            scope.advanceTimeBy(250L)
+            scope.runCurrent()
+            assertTrue(coordinator.uiState.value.txState is TxState.Aborted)
+            assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(0L, coordinator.uiState.value.activeVoiceTxSessionId)
+            assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun voiceTxSlot_reclickSameSlotStopsImmediatelyWhileOtherSlotIsIntercepted() = runTest {
+        withCoordinator { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.59.1", user = "u", password = "p"))
+            scope.advanceTimeBy(700L)
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(1000L)
+            scope.runCurrent()
+
+            coordinator.setTxAudioSlot(1, "content://audio/t1", "T1.wav")
+            coordinator.setTxAudioSlot(2, "content://audio/t2", "T2.wav")
+            assertEquals(PttRequestResult.STARTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertEquals(1, coordinator.uiState.value.activeVoiceTxSlot)
+
+            // 点击其他槽位 T2：保持拦截，不打断 T1
+            assertEquals(PttRequestResult.ALREADY_TRANSMITTING, coordinator.triggerVoiceTxSlot(2))
+            scope.runCurrent()
+            assertTrue(coordinator.uiState.value.txState is TxState.Transmitting)
+            assertEquals(1, coordinator.uiState.value.activeVoiceTxSlot)
+
+            // 再次点击当前同一槽位 T1：直接主动停发并归位（不进尾音）
+            assertEquals(PttRequestResult.REFUSED_ABORTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertEquals(TxState.Idle, coordinator.uiState.value.txState)
+            assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(0L, coordinator.uiState.value.activeVoiceTxSessionId)
+            assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun voiceTxSlot_ignoresStalePlaybackEndedCallbackFromPreviousSession() = runTest {
+        withCoordinator { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.59.1", user = "u", password = "p"))
+            scope.advanceTimeBy(700L)
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(1000L)
+            scope.runCurrent()
+
+            coordinator.setTxAudioSlot(1, "content://audio/t1", "T1.wav")
+            coordinator.setTxAudioSlot(2, "content://audio/t2", "T2.wav")
+
+            assertEquals(PttRequestResult.STARTED, coordinator.triggerVoiceTxSlot(1))
+            val session1 = coordinator.uiState.value.activeVoiceTxSessionId
+            assertTrue(session1 > 0L)
+            assertEquals(PttRequestResult.REFUSED_ABORTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertEquals(TxState.Idle, coordinator.uiState.value.txState)
+
+            wifi.mutableHeartbeats.emit(1200L)
+            scope.runCurrent()
+            assertEquals(PttRequestResult.STARTED, coordinator.triggerVoiceTxSlot(2))
+            val session2 = coordinator.uiState.value.activeVoiceTxSessionId
+            assertTrue(session2 > session1)
+
+            // T1 迟到的播完回调不得误杀正在发射的 T2
+            coordinator.onVoiceTxPlaybackEnded(session1)
+            scope.runCurrent()
+            assertTrue(coordinator.uiState.value.txState is TxState.Transmitting)
+            assertEquals(2, coordinator.uiState.value.activeVoiceTxSlot)
+
+            // T2 自身的播完回调正常停发归位
+            coordinator.onVoiceTxPlaybackEnded(session2)
+            scope.runCurrent()
+            assertEquals(TxState.Idle, coordinator.uiState.value.txState)
+            assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun voiceTxSlot_audioSourceTerminatedStopsTxAndRestoresSource() = runTest {
+        withCoordinator { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.59.1", user = "u", password = "p"))
+            scope.advanceTimeBy(700L)
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(1000L)
+            scope.runCurrent()
+
+            coordinator.setTxAudioSlot(1, "content://audio/t1", "BROKEN.wav")
+            assertEquals(PttRequestResult.STARTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertEquals(1, coordinator.uiState.value.activeVoiceTxSlot)
+
+            coordinator.onVoiceTxSourceTerminated("解码初始化失败")
+            scope.runCurrent()
+            assertEquals(TxState.Idle, coordinator.uiState.value.txState)
+            assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(0L, coordinator.uiState.value.activeVoiceTxSessionId)
+            assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun voiceTxSlot_staleSlotWithoutSavedRestoreModeSelfHealsAndUnblocksPtt() = runTest {
+        withCoordinator { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.59.1", user = "u", password = "p"))
+            scope.advanceTimeBy(700L)
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(1000L)
+            scope.runCurrent()
+
+            // 模拟极端脏状态：TxController 已 Idle，但 activeVoiceTxSlot 仍残留为 1 且 savedVoiceTxRestoreMode == null
+            val uiStateField = RadioSessionCoordinator::class.java.getDeclaredField("_uiState")
+            uiStateField.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            val stateFlow = uiStateField.get(coordinator) as kotlinx.coroutines.flow.MutableStateFlow<RadioUiState>
+            stateFlow.value = stateFlow.value.copy(activeVoiceTxSlot = 1, activeVoiceTxSessionId = 99L)
+
+            val savedField = RadioSessionCoordinator::class.java.getDeclaredField("savedVoiceTxRestoreMode")
+            savedField.isAccessible = true
+            savedField.set(coordinator, null)
+
+            // 再次点击 T1（或主 PTT / 等待 tick）必须无条件清除脏槽位并解锁后续发射
+            assertEquals(PttRequestResult.REFUSED_ABORTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
+            assertEquals(0L, coordinator.uiState.value.activeVoiceTxSessionId)
+            assertEquals(PttRequestResult.STARTED, coordinator.onPttPressed())
+            coordinator.onPttReleased()
+            scope.runCurrent()
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    fun voiceTxSlot_reclickOrMainPttDuringTailAbortsTailAndResetsSlot() = runTest {
+        withCoordinator { coordinator, scope ->
+            val wifi = FakeTransport(
+                kind = TransportKind.WIFI_UDP,
+                capabilities = TransportCapabilities(audio = true, scope = true)
+            )
+            coordinator.connect(wifi, TransportConfig.Wifi(host = "192.168.59.1", user = "u", password = "p"))
+            scope.advanceTimeBy(700L)
+            scope.runCurrent()
+            wifi.mutableHeartbeats.emit(1000L)
+            scope.runCurrent()
+
+            coordinator.setTxAudioSlot(1, "content://audio/t1", "T1.wav")
+            assertEquals(PttRequestResult.STARTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+
+            val tailField = RadioSessionCoordinator::class.java.getDeclaredField("txTailPlaying")
+            tailField.isAccessible = true
+            tailField.setBoolean(coordinator, true)
+
+            assertEquals(PttRequestResult.REFUSED_ABORTED, coordinator.triggerVoiceTxSlot(1))
+            scope.runCurrent()
+            assertEquals(false, tailField.getBoolean(coordinator))
             assertEquals(TxState.Idle, coordinator.uiState.value.txState)
             assertEquals(null, coordinator.uiState.value.activeVoiceTxSlot)
             assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)

@@ -68,6 +68,32 @@ class HalfDuplexAudioEngine(
     @Volatile
     private var replayActive = false
 
+    @Volatile
+    private var onRxPcmFrame: ((ByteArray) -> Unit)? = null
+
+    @Volatile
+    private var preIdFramesProvider: (() -> List<ByteArray>)? = null
+
+    @Volatile
+    private var pendingPreIdFrames: List<ByteArray> = emptyList()
+
+    @Volatile
+    private var tailActive = false
+
+    @Volatile
+    private var tailCancelRequested = false
+
+    @Volatile
+    private var tailResumeMicRequested = false
+
+    @Volatile
+    private var tailFramesQueue: List<ByteArray> = emptyList()
+
+    @Volatile
+    private var tailOnComplete: (() -> Unit)? = null
+
+    private var lastTxCaptureState = false
+
     private val effectiveMuteSpeaker: Boolean
         get() = currentMuteSpeaker || manualMuteSpeaker
 
@@ -98,6 +124,13 @@ class HalfDuplexAudioEngine(
 
     @Volatile
     private var customSourceFactory: (() -> AudioCaptureSource)? = null
+
+    @Volatile
+    private var onCustomTxSourceTerminated: ((String) -> Unit)? = null
+
+    fun setOnCustomTxSourceTerminated(listener: ((String) -> Unit)?) {
+        onCustomTxSourceTerminated = listener
+    }
 
     private var sink: AudioPlaybackSink? = null
     private val sourceRef = AtomicReference<AudioCaptureSource?>(null)
@@ -135,6 +168,9 @@ class HalfDuplexAudioEngine(
                 transport.incomingAudio.collect { pcm ->
                     if (!currentMuteSpeaker) {
                         val peak = computePeakPcm16Le(pcm)
+                        onRxPcmFrame?.let { listener ->
+                            runCatching { listener(pcm) }
+                        }
                         ringBuffer.write(pcm)
                         writeQsoPcmIfRecording(pcm)
                         if (!effectiveMuteSpeaker && !replayActive) {
@@ -163,6 +199,142 @@ class HalfDuplexAudioEngine(
                 applyHalfDuplexLocked(effectiveMuteSpeaker, currentCaptureMic)
             }
         }
+    }
+
+    fun setOnRxPcmFrame(listener: ((ByteArray) -> Unit)?) {
+        onRxPcmFrame = listener
+    }
+
+    fun setPreIdFramesProvider(provider: (() -> List<ByteArray>)?) {
+        preIdFramesProvider = provider
+    }
+
+    /**
+     * 在既有 ic705-audio-tx 线程上进入松手尾音播放：
+     * 立即停止实时采麦，按 20ms 节拍发送 480B 帧队列，正常播完后回调 [onComplete]。
+     */
+    fun startTailFrames(frames: List<ByteArray>, onComplete: () -> Unit): Boolean {
+        if (frames.isEmpty()) return false
+        synchronized(stateLock) {
+            if (!running || !capturing || activeTransport == null) return false
+            tailFramesQueue = frames
+            tailOnComplete = onComplete
+            tailCancelRequested = false
+            tailResumeMicRequested = false
+            pendingPreIdFrames = emptyList()
+            tailActive = true
+            // 非销毁型唤醒当前阻塞的麦克风 readFrame，让采集线程立即切入尾音发送
+            sourceRef.get()?.abort()
+            return true
+        }
+    }
+
+    /**
+     * 尾音期间用户再次按下 PTT：立即取消尾音并无缝切回实时采麦（不中断 TX 线程）。
+     */
+    fun cancelTailAndResumeMic(): Boolean {
+        synchronized(stateLock) {
+            if (!tailActive) return false
+            tailResumeMicRequested = true
+            tailActive = false
+            tailOnComplete = null
+            tailFramesQueue = emptyList()
+            return true
+        }
+    }
+
+    /**
+     * TOT / 心跳超时 / 断链等中止场景：立即取消尾音队列且不触发完成回调。
+     */
+    fun cancelTailFrames() {
+        synchronized(stateLock) {
+            tailCancelRequested = true
+            tailResumeMicRequested = false
+            tailActive = false
+            tailOnComplete = null
+            tailFramesQueue = emptyList()
+        }
+    }
+
+    /**
+     * 仅在空闲态（非发射、非待停发静音）本机试听尾音帧：
+     * - 有效帧后追加 240 ms（12 帧）零静音排空帧；
+     * - 写入完成后等待 AudioTrack.playbackHeadPosition 追平总采样帧（或至少等待剩余缓冲时间 + 180 ms），
+     *   避免 Android 7.1 扬声器末尾音节被吞。
+     */
+    fun playLocalPreviewFrames(frames: List<ByteArray>): Boolean {
+        if (frames.isEmpty()) return false
+        val activeSink: AudioPlaybackSink
+        val token: Long
+        synchronized(stateLock) {
+            if (!running) return false
+            activeSink = sink ?: return false
+            if (currentMuteSpeaker || currentCaptureMic) {
+                replayController.onPttPressed()
+                return false
+            }
+            val totalPayloadBytes = frames.sumOf { it.size }
+            if (totalPayloadBytes <= 0) return false
+            stopReplayThreadLocked()
+            val drainBytes = LOCAL_PREVIEW_DRAIN_FRAMES * AudioConfig.FRAME_BYTES
+            token = replayController.tryBeginReplay(totalPayloadBytes + drainBytes) ?: return false
+            replayActive = true
+            rxBuffer.clear()
+            activeSink.unmute()
+        }
+
+        val drainSilence = ByteArray(AudioConfig.FRAME_BYTES)
+        val totalBytes = frames.sumOf { it.size } + LOCAL_PREVIEW_DRAIN_FRAMES * AudioConfig.FRAME_BYTES
+        val combined = ByteArray(totalBytes)
+        var offset = 0
+        for (frame in frames) {
+            System.arraycopy(frame, 0, combined, offset, frame.size)
+            offset += frame.size
+        }
+        // 末尾 240 ms 保持为 0（ByteArray 默认零初始化）
+
+        val totalSampleFrames = totalBytes / AudioConfig.BYTES_PER_SAMPLE
+        val startHead = activeSink.playbackHeadPosition()
+        val targetHead = startHead + totalSampleFrames
+        val thread = Thread({
+            setAudioThreadPriority()
+            var writeOff = 0
+            try {
+                while (running && replayActive && replayController.isPlaying(token) && writeOff < combined.size) {
+                    val len = minOf(AudioConfig.FRAME_BYTES, combined.size - writeOff)
+                    val chunk = if (len == drainSilence.size && writeOff >= combined.size - LOCAL_PREVIEW_DRAIN_FRAMES * AudioConfig.FRAME_BYTES) {
+                        drainSilence
+                    } else {
+                        combined.copyOfRange(writeOff, writeOff + len)
+                    }
+                    activeSink.write(chunk)
+                    writeOff += len
+                }
+                // 等待播放头把最后一个音节与排空静音完整推出扬声器
+                if (running && replayActive && replayController.isPlaying(token)) {
+                    val remainingFrames = (targetHead - activeSink.playbackHeadPosition()).coerceAtLeast(0)
+                    val remainingPlayMs = (remainingFrames * 1000L) / AudioConfig.SAMPLE_RATE_HZ
+                    val waitLimitMs = (remainingPlayMs + 180L).coerceAtMost(800L)
+                    val deadlineMs = System.currentTimeMillis() + waitLimitMs
+                    while (running && replayActive && replayController.isPlaying(token)) {
+                        val curHead = activeSink.playbackHeadPosition()
+                        if (curHead >= targetHead && curHead > startHead) break
+                        if (System.currentTimeMillis() >= deadlineMs) break
+                        try {
+                            Thread.sleep(15)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                }
+            } finally {
+                replayActive = false
+                replayController.finishReplay(token)
+            }
+        }, "ic705-audio-replay")
+        replayThread = thread
+        thread.start()
+        return true
     }
 
     fun setMicPrewarmEnabled(enabled: Boolean) {
@@ -201,6 +373,16 @@ class HalfDuplexAudioEngine(
             replayController.onPttReleased()
         }
         synchronized(stateLock) {
+            val wasCaptureMic = lastTxCaptureState
+            lastTxCaptureState = isTransmitting
+            if (isTransmitting && !wasCaptureMic) {
+                pendingPreIdFrames = runCatching {
+                    preIdFramesProvider?.invoke().orEmpty()
+                }.getOrDefault(emptyList())
+            } else if (!isTransmitting) {
+                pendingPreIdFrames = emptyList()
+                cancelTailFrames()
+            }
             currentMuteSpeaker = shouldMuteSpeaker
             currentCaptureMic = isTransmitting
             if (!running) return
@@ -310,6 +492,9 @@ class HalfDuplexAudioEngine(
 
     fun stop() {
         synchronized(stateLock) {
+            cancelTailFrames()
+            pendingPreIdFrames = emptyList()
+            lastTxCaptureState = false
             currentMuteSpeaker = false
             manualMuteSpeaker = false
             currentCaptureMic = false
@@ -461,34 +646,121 @@ class HalfDuplexAudioEngine(
         val buf = ByteArray(AudioConfig.FRAME_BYTES)
         var zeroReads = 0
         var txTick = 0
+        var currentSource: AudioCaptureSource? = activeSource
+        var currentSourceOpened = false
+        var abnormalExitReason: String? = null
         try {
             try {
                 activeSource.open()
+                currentSourceOpened = true
             } catch (t: Throwable) {
                 if (running && capturing) {
-                    _error.value = t.message ?: "${label}初始化失败"
+                    val msg = t.message ?: "${label}初始化失败"
+                    _error.value = msg
+                    abnormalExitReason = msg
                 }
                 return
             }
             while (running && capturing) {
-                val read = try {
-                    activeSource.readFrame(buf)
-                } catch (t: Throwable) {
-                    if (running && capturing) {
-                        _error.value = "${label}读取异常：${t.message}"
+                // 1. 优先响应松手尾音：立即关闭实时采麦并按 20ms 节拍推送 480B 尾音帧
+                if (tailActive) {
+                    val srcToClose = currentSource
+                    currentSource = null
+                    if (srcToClose != null) {
+                        srcToClose.close()
+                        sourceRef.compareAndSet(srcToClose, null)
+                        currentSourceOpened = false
+                    }
+                    val (frames, callback) = synchronized(stateLock) {
+                        tailFramesQueue to tailOnComplete
+                    }
+                    val finishedNormally = sendPacedTxFrames(
+                        frames = frames,
+                        transport = transport,
+                        isCancelled = { !running || !capturing || !tailActive || tailCancelRequested || tailResumeMicRequested },
+                        trailingDrainFrames = TX_TAIL_DRAIN_FRAMES
+                    )
+                    val shouldResumeMic = synchronized(stateLock) {
+                        val resume = tailResumeMicRequested && running && capturing && !tailCancelRequested
+                        tailResumeMicRequested = false
+                        tailActive = false
+                        tailFramesQueue = emptyList()
+                        tailOnComplete = null
+                        resume
+                    }
+                    if (shouldResumeMic && activeKind == TxAudioSourceKind.MIC) {
+                        val factory = sourceFactory
+                        val nextSrc = factory()
+                        sourceRef.set(nextSrc)
+                        currentSource = nextSrc
+                        try {
+                            nextSrc.open()
+                            currentSourceOpened = true
+                            zeroReads = 0
+                            continue
+                        } catch (t: Throwable) {
+                            if (running && capturing) {
+                                _error.value = t.message ?: "${label}恢复失败"
+                            }
+                            break
+                        }
+                    }
+                    if (shouldResumeMic && activeKind != TxAudioSourceKind.MIC) {
+                        callback?.invoke()
+                        break
+                    }
+                    if (finishedNormally && !tailCancelRequested && running && capturing) {
+                        callback?.invoke()
                     }
                     break
                 }
+
+                // 2. 按下 PTT 进入发射后，先推送 Pre-ID 帧队列再无缝切回实时采麦
+                if (txAudioGateOpen) {
+                    val preFrames = synchronized(stateLock) {
+                        val pf = pendingPreIdFrames
+                        pendingPreIdFrames = emptyList()
+                        pf
+                    }
+                    if (preFrames.isNotEmpty()) {
+                        sendPacedTxFrames(
+                            frames = preFrames,
+                            transport = transport,
+                            isCancelled = { !running || !capturing || !txAudioGateOpen || tailActive || tailCancelRequested }
+                        )
+                        continue
+                    }
+                }
+
+                val src = currentSource ?: break
+                val read = try {
+                    src.readFrame(buf)
+                } catch (t: Throwable) {
+                    if (tailActive) continue
+                    if (running && capturing) {
+                        val msg = "${label}读取异常：${t.message}"
+                        _error.value = msg
+                        abnormalExitReason = msg
+                    }
+                    break
+                }
+                if (tailActive) {
+                    continue
+                }
                 if (read < 0) {
                     if (running && capturing) {
-                        _error.value = "${label}采集出错（错误码 $read，可能被其他应用占用）"
+                        val msg = "${label}采集出错（错误码 $read，可能被其他应用占用）"
+                        _error.value = msg
+                        abnormalExitReason = msg
                     }
                     break
                 }
                 if (read == 0) {
                     zeroReads++
                     if (zeroReads >= 25) {
-                        _error.value = "麦克风连续无数据（可能被其他应用占用）"
+                        val msg = "${label}连续无数据（可能被其他应用占用）"
+                        _error.value = msg
+                        abnormalExitReason = msg
                         break
                     }
                     try {
@@ -516,12 +788,68 @@ class HalfDuplexAudioEngine(
                 }
             }
         } finally {
-            // 无论正常停发还是异常退出，统一在采集线程释放 activeSource，彻底杜绝跨线程并发释放
+            // 无论正常停发还是异常退出，统一在采集线程释放 currentSource，彻底杜绝跨线程并发释放
+            val shouldNotifyAbnormal = abnormalExitReason != null &&
+                activeKind == TxAudioSourceKind.LOCAL_AUDIO_FILE &&
+                running &&
+                capturing &&
+                !tailActive
             capturing = false
-            activeSource.close()
-            sourceRef.compareAndSet(activeSource, null)
+            val srcToClose = currentSource
+            if (srcToClose != null) {
+                if (currentSourceOpened || sourceRef.get() === srcToClose) {
+                    srcToClose.close()
+                }
+                sourceRef.compareAndSet(srcToClose, null)
+            }
             _stats.value = rxBuffer.snapshot()
+            if (shouldNotifyAbnormal) {
+                onCustomTxSourceTerminated?.invoke(abnormalExitReason!!)
+            }
         }
+    }
+
+    private fun sendPacedTxFrames(
+        frames: List<ByteArray>,
+        transport: AudioTransport,
+        isCancelled: () -> Boolean,
+        trailingDrainFrames: Int = 0
+    ): Boolean {
+        val frameDurationNs = AudioConfig.FRAME_DURATION_MS * 1_000_000L
+        var deadlineNs = System.nanoTime()
+        var txTick = 0
+        val totalSteps = frames.size + trailingDrainFrames.coerceAtLeast(0)
+        val drainFrame = if (trailingDrainFrames > 0) ByteArray(AudioConfig.FRAME_BYTES) else null
+        for (idx in 0 until totalSteps) {
+            if (isCancelled()) return false
+            val now = System.nanoTime()
+            val waitNs = deadlineNs - now
+            if (waitNs > 1_000_000L) {
+                try {
+                    Thread.sleep(waitNs / 1_000_000L, (waitNs % 1_000_000L).toInt())
+                } catch (_: InterruptedException) {
+                    return false
+                }
+            }
+            if (isCancelled()) return false
+            val raw = if (idx < frames.size) frames[idx] else drainFrame!!
+            val payload = if (raw.size == AudioConfig.FRAME_BYTES) raw else raw.copyOf(AudioConfig.FRAME_BYTES)
+            val peak = computePeakPcm16Le(payload)
+            if (transport.sendAudio(payload)) {
+                rxBuffer.recordTxFrame(peak)
+                writeQsoPcmIfRecording(payload)
+            } else {
+                rxBuffer.recordTxFailed()
+            }
+            if (++txTick % 5 == 0) {
+                _stats.value = rxBuffer.snapshot()
+            }
+            deadlineNs += frameDurationNs
+            if (System.nanoTime() - deadlineNs > frameDurationNs * 4) {
+                deadlineNs = System.nanoTime() + frameDurationNs
+            }
+        }
+        return !isCancelled()
     }
 
     private fun computePeakPcm16Le(pcm: ByteArray): Int {
@@ -538,5 +866,9 @@ class HalfDuplexAudioEngine(
 
     companion object {
         const val RX_SIGNAL_PEAK_THRESHOLD = 300
+        /** 松手尾音播完后追加 260 ms（13 帧 × 20 ms）静音排空帧，确保尾音冲出 IC-705 内部抖动缓冲。 */
+        const val TX_TAIL_DRAIN_FRAMES = 13
+        /** 本机试听末尾追加 240 ms（12 帧 × 20 ms）静音排空帧，防止 Android 7.1 AudioTrack 吞尾音。 */
+        const val LOCAL_PREVIEW_DRAIN_FRAMES = 12
     }
 }

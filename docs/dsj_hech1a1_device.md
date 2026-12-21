@@ -2,7 +2,7 @@
 
 ## 现状（2026-11-23 阶段 5 收口实测现状）
 
-- **已接入真实设备并完成阶段 1~5 实机摸底与验证**：序列号 `91059a3d`，原始采集见
+- **已接入真实设备并完成阶段 1~5 实机摸底与验证**：序列号 `<DEVICE_SERIAL>`，原始采集见
   `docs/dsj_hech1a1_probe_20261122-202635.md`（静态基线）及 `docs/dsj_hech1a1_keys_live_20261122-203000.txt`。
 - **最新实测通过项（含 `16:48:41` 去电话权限终版 APK 回归）**：
   - Wi-Fi 控制/多用表/频谱/双向语音/防啸叫、IC-705 自带无外网热点 + 4G 共存、断开与划掉后台重连；
@@ -190,14 +190,14 @@ captureRunning = 0
 6. **阶段 R1：硬件盲操 LED/震动反馈 + 户外 CPU 省电限频（`bodycam`）**：
    - 在 `src/bodycam/` 新增 `BodycamRootShell`（常驻 `su` 写入与 API 25 兼容线程超时读取）、`BodycamHardwareFeedbackController`、`BodycamCpuPowerController`、`BodycamRootPrefs` 与默认折叠的功能设置卡片 `BodycamFeatureQuickActions`。
    - 真机实测全部通过：发射中红灯常亮且**不震动**、连接待机亮蓝灯、收到信号（`rxPeak >= 300` 或蓝牙多用表 S 表）亮绿灯、意外断线/TOT/告警时红灯快闪 3 次 + 3 次震动，断开连接全灭；户外 CPU 省电三档（标准 `2.21G` / 均衡 `1.40G` / 极致 `1.04G`）写入并读回真实频率生效，频谱与语音流畅，无花屏与无裁切。
-   - **与 `dsj-toolbox/` 共存透底边界**：电台 App 运行期间自动接管 `/sys/class/leds/{red,green,blue}/brightness`，工具箱此时不手动常亮三色灯；主 PTT `286` 独占归属 `IC705 remote`，`173`/`27`/`89` 侧键由两 App 明确错开归属。
-7. **独立工具箱 `dsj-toolbox/` 光学、夜视与硬件节点真机实测封存（2026-12-09）**：
+   - **与配套硬件工具箱共存透底边界**：电台 App 运行期间自动接管 `/sys/class/leds/{red,green,blue}/brightness`，工具箱此时不手动常亮三色灯；主 PTT `286` 独占归属 `IC705 remote`，`173`/`27`/`89` 侧键由两 App 明确错开归属。
+7. **独立硬件工具箱光学、夜视与硬件节点真机实测封存（2026-12-09）**：
    - **激光辅助瞄准**：`/sys/class/leds/laser/brightness`（`255` 开 / `0` 关）真机点亮通过。
    - **红外补光 + IR-Cut 夜视滤光片**：`/sys/devices/virtual/imx291/infrared/infrared_onoff`（只写节点，`1` 开 / `0` 关；原厂记录仪另通过系统服务 `device_manager` 调用 `setCameraMode(0)`/`setInfraredBrightness(50)`/`setIRCutEnabled(true)`）与 `/sys/class/leds/ir_cut/brightness`（`255` 切换 / `0` 复位）真机联动与单控均通过。
    - **白光手电筒 / 闪光灯**：高通 `qpnp-flash-led` 两段式控制真机实测通过——开启先写 `/sys/class/leds/led:torch_0/brightness` 与 `led:torch_1/brightness` 为 `200`，再写 `/sys/class/leds/led:switch/brightness` 为 `1` 导通；关闭先写 `led:switch` 为 `0`，再将 `led:torch_0/1` 归 `0`。（实测单独写 `aw3644_torch_work`、`led:torch_0/1` 或 `torch-light0/1` 均无亮起反应。）
-   - **三色指示灯**：`/sys/class/leds/{red,green,blue}/brightness` 在 `dsj-toolbox` 内改为同一时间仅亮一色的互斥写入。
-   - **已排除无效节点**：`/sys/class/leds/button-backlight/brightness` 实机多次写入 `20` 均无亮起表现，已从 `dsj-toolbox` UI 移除。
-   - **验证状态**：独立工程 `dsj-toolbox/`（`com.dsj.toolbox`）`:app:testDebugUnitTest` **6 passed / 0 failed / 0 skipped**，`:app:assembleDebug` `BUILD SUCCESSFUL`，真机全项点按验收通过；暂停留在独立 App 阶段，待与 `IC705 remote` 对齐后再决定整合或提交。
+   - **三色指示灯**：`/sys/class/leds/{red,green,blue}/brightness` 在配套工具箱内改为同一时间仅亮一色的互斥写入。
+   - **已排除无效节点**：`/sys/class/leds/button-backlight/brightness` 实机多次写入 `20` 均无亮起表现，已从配套工具箱 UI 移除。
+   - **验证状态**：独立配套工具箱工程单元测试与 Debug 打包及真机全项点按验收通过；暂停留在独立 App 阶段，待与 `IC705 remote` 对齐后再决定整合或提交。
 
 #### B. 后续开发方向与可选计划
 
@@ -246,7 +246,7 @@ captureRunning = 0
 
 - 2026-11-22 建立；同日补 `tools/dsj_probe/adb_probe.ps1` 一键采集与逐项命令；
   当时 `adb devices` 为空，故全部条目“未实测”。
-- 2026-11-22 20:26 实机接入成功（序列号 `91059a3d`），静态项 #1~#6、#11、#13~#15 已填实测值，
+- 2026-11-22 20:26 实机接入成功（序列号 `<DEVICE_SERIAL>`），静态项 #1~#6、#11、#13~#15 已填实测值，
   原始采集 `docs/dsj_hech1a1_probe_20261122-202635.md`；#7/#8 PTT 键值待按键实录。
 - 2026-11-23 实机音频与断连验证：定位主板 FM2018 语音降噪芯片开关 `persist.sys.mic.modle`（`0` 为电路底噪 `3~74`，出厂记录仪 `com.xigu.uct.ui` 激活为 `2` 并持久化后恢复正常拾音；与记录仪持麦互斥）；完成 IC-705 Wi-Fi 双向语音与断连重连真机验证。
 - 2026-11-23 三项专项验收回填：最新 APK 复测试麦/双向语音/防啸叫通过；重启前后 `persist.sys.mic.modle` 虽保持 `2` 但内核重启重置 FM2018 状态（SELinux 限制普通进程直访 sysfs，须开机后先开再关一次记录仪激活 `fm2018_media_mic_switch`）；IC-705 自带无外网热点（`192.168.59.10/24`）+ 4G 共存全套功能实测通过。
@@ -255,10 +255,10 @@ captureRunning = 0
 - 2026-11-23 阶段 5 复核与侧键摸底：去电话权限版 APK 复测第 1~3 步通过，日志确认 `KEYCODE_PTT` 整数为 `286`（厂商广播+前台按键双路径去重实测生效），蓝牙 SPP 模式实体 PTT 通过；第 4 步 15~30 分钟拔线熄屏防杀（#12）先略过标记未完成；第 5 步采集阶段 6A 候选侧键 4 颗（`KEY_BOOKMARKS`/`KEY_CAMERA`/`KEY_VOLUMEDOWN`/`KEY_RECORD`）。
 - 2026-11-24 阶段 6A 四通道实体按键真机验收通过：DSJ-HECH1A1 实测通过 3 颗可用侧键及其实际到达路径——通道 1 `KEYCODE_DVR(173)`（前台按键）、通道 2 `KEYCODE_CAMERA(27)`（前台按键）、通道 3 `KEYCODE_MEDIA_REWIND(89)`（厂商广播）；主 PTT `KEYCODE_PTT(286)` 锁定不可改绑，1~3 号通道强杀冷重启后配置完整保留，控频连发与本地接收静音正常，全程未拉起出厂录像软件 `com.xigu.uct.ui`。
 - 2026-11-25 阶段 7B 执法仪版真机验收全部通过：设置页「唤起记录仪激活麦」（拉起 `com.xigu.uct.ui` 激活 FM2018 后试麦正常）与「载入推荐侧键」（`173`/`27`/`89` 冷重启保留、主界面生效、`286` 锁定）实测通过；`#12` 15~30 分钟拔线熄屏防杀长测通过（未杀进程、电台在线、`PARTIAL_WAKE_LOCK` 持有、盲按 `286` 正常收发）；零花屏、无裁切、Wi-Fi 防啸叫及蓝牙隐藏频谱/试麦回归全部通过。
-- 2026-12-09 完成 DSJ-HECH1A1 光学/夜视/手电硬件节点摸底与独立工具箱 `dsj-toolbox/` 真机验收：实测确认 `laser`（`255`/`0`）、`imx291/infrared_onoff`（`1`/`0`）+ `ir_cut`（`255`/`0`）、`led:torch_0/1` + `led:switch` 两段式白光手电筒、单色互斥三色指示灯、蓝牙主从切换及侧键绑定全部通过；确认 `button-backlight` 与直写 `aw3644`/`torch-light*` 无亮起反应。当前暂停于独立 App 阶段，待与 `IC705 remote` 对齐透底后再决定整合或提交。
+- 2026-12-09 完成 DSJ-HECH1A1 光学/夜视/手电硬件节点摸底与独立配套工具箱真机验收：实测确认 `laser`（`255`/`0`）、`imx291/infrared_onoff`（`1`/`0`）+ `ir_cut`（`255`/`0`）、`led:torch_0/1` + `led:switch` 两段式白光手电筒、单色互斥三色指示灯、蓝牙主从切换及侧键绑定全部通过；确认 `button-backlight` 与直写 `aw3644`/`torch-light*` 无亮起反应。当前暂停于独立 App 阶段，待与 `IC705 remote` 对齐透底后再决定整合或提交。
 - 2026-12-09 设备 Root、开机自动激活 FM2018 麦与蓝牙从机改造封存：打通高通 9008（`COM12`）并完整备份 8 个原厂分区至仓库外 `<BACKUP_DIR>/stock_partitions/`；通过 QFIL 刷入 `Magisk v25.2`（64 MB 对齐镜像）一次点亮并验证 `uid=0(root)`；完成 5A（`/data/adb/service.d/99_fm2018_mic.sh` 开机自动激活 FM2018 4 节点，彻底重启后免开记录仪试麦通过）、5B（可逆禁用 3 个系统 OTA 包）与 5C-1（开启 `A2dpSinkService` + `HeadsetClientService`，主力手机连接 `<BT_DEVICE_NAME>` 蓝牙音箱与蓝牙手咪双向语音实测通过）；锁定 5C-2 通用电台蓝牙手咪（`KEYCODE_PTT(286)` 可配置触发器 + 桌面主从切换开关）及 HID/IC-705 可选计划。
 - 2026-12-09 补充锁定 Root 后续扩展路线图 R1~R4（R1 指示灯震动盲操反馈与底层省电策略、R2 底层全局物理按键与组合键、R3 5C-2 通用电台蓝牙手咪与主从切换、R4 突破 7.1.2 限制的底层双向音频桥接；蓝牙 HID 键盘留档可选）并封存。
-- 2026-12-09 阶段 R1（`bodycam` 硬件盲操 LED/震动反馈 + 户外 CPU 省电限频）编码、5 模块离线全量回归（`--rerun-tasks --offline`）及 DSJ-HECH1A1 真机实测全部通过（兼容 API 25 Root Shell、发射红不震/待机蓝/收信绿/异常红闪3次+3震、CPU 三档读回生效、默认折叠无花屏），同步记录与 `dsj-toolbox/` 共存透底边界。
+- 2026-12-09 阶段 R1（`bodycam` 硬件盲操 LED/震动反馈 + 户外 CPU 省电限频）编码、5 模块离线全量回归（`--rerun-tasks --offline`）及 DSJ-HECH1A1 真机实测全部通过（兼容 API 25 Root Shell、发射红不震/待机蓝/收信绿/异常红闪3次+3震、CPU 三档读回生效、默认折叠无花屏），同步记录与配套硬件工具箱共存透底边界。
 - 2026-12-09 阶段 R2（`bodycam` 底层 `/dev/input/event1` 全局物理按键与录键式 Fn 组合键）编码、5 模块离线全量回归（`--rerun-tasks --offline`）及 DSJ-HECH1A1 真机前后台/熄屏验收全部通过（动态内核映射自动关联 `KEYCODE_MEDIA_RECORD(130)`/`KEYCODE_SOS(284)`/`173`/`27`/`89`，线程局部旁路防递归 + 150ms 三路去重单次触发，主 PTT `286` 共存正常，0 崩溃）。
 - 2026-12-09 阶段 R4.1（`bodycam` 只通过蓝牙 HFP + SPP 实现控制与双向语音手动验证）真机打通：实测 `BluetoothHeadsetClient(16)` `connect(IC-705)` + `connectAudio()` 成功与蓝牙 SPP 并存（`mAudioState=2`，8kHz，`hfp-sco` 4 项混音全 `On`），DSJ 喇叭收音及按实体 PTT `286` 上行调制语音被电台成功接收；同时锁定两条硬件边界：① HFP SCO 拉起后系统将 `tinymix 27 (ADC1 Volume)` 归 `0` 且 `fm2018_main_mic_switch`/`hec_main_mic_switch` 为 `0`，需恢复 `tinymix 27=4` 与对应 FM2018 主麦开关为 `1`；② 蓝牙 SPP CI-V 触发 PTT 时，IC-705 `SET > Connectors > MOD Input > DATA OFF MOD` 需设为 `BT` 或 `MIC,BT`。
 - 2026-12-09 阶段 R4.2（`bodycam` 蓝牙 HFP 自动联动与上行麦延时读回修复）真机验收通过：蓝牙连台后自动建链并拉起 SCO、`mAudioState=2` 后延时 300ms 写 `tinymix 27=4` 与 FM2018 主麦开关并读回校验通过、断开/切 Wi-Fi/`onTaskRemoved` 自动释放 SCO、Wi-Fi 回归正常且小屏无花屏无裁切。

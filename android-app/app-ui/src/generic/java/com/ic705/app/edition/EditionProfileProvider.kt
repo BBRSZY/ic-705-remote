@@ -24,6 +24,8 @@ object EditionProfileProvider {
 internal object GenericEditionProfile : AppEditionProfile {
     override val editionId: String = "generic"
     override val displayName: String = "通用版"
+    override val menuGridColumns: Int = 3
+    override val menuGridRows: Int = 3
 
     override val layoutPolicy: EditionLayoutPolicy = object : EditionLayoutPolicy {
         override val defaultModuleVisibility: MainModuleVisibility = MainModuleVisibility(

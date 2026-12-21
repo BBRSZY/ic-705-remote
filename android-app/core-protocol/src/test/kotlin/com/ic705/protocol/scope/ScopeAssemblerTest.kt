@@ -186,9 +186,23 @@ class ScopeAssemblerTest {
     }
 
     @Test
-    fun `scroll modes are no longer accepted`() {
+    fun `scroll modes and negative start edge are accepted safely`() {
         val asm = ScopeAssembler(points)
-        assertNull(asm.offer(scopeFrame(1, 1, 0x02, 14_074_000, 100_000, wave = wave(1, 1, 1, 1))))
-        assertEquals(1, asm.malformedFrames, "规格不要 Scroll 模式，按坏帧丢弃而不是猜语义")
+        val scrollC = asm.offer(scopeFrame(1, 1, 0x02, 14_000_000, 14_200_000, wave = wave(1, 2, 3, 4)))!!
+        assertEquals(ScopeMode.SCROLL_C, scrollC.mode)
+        assertEquals(14_000_000L, scrollC.lowHz)
+        assertEquals(14_200_000L, scrollC.highHz)
+
+        val scrollF = asm.offer(scopeFrame(1, 1, 0x03, 7_000_000, 7_200_000, wave = wave(2, 3, 4, 5)))!!
+        assertEquals(ScopeMode.SCROLL_F, scrollF.mode)
+        assertEquals(7_000_000L, scrollF.lowHz)
+        assertEquals(7_200_000L, scrollF.highHz)
+
+        // 第5字节高4位为 0xF 的负频下限（例如 -50_000 Hz -> 00 00 05 00 F0）
+        val negFrame = scopeFrame(1, 1, 0x01, 50_000, 500_000, wave = wave(1, 1, 1, 1))
+        negFrame.data[8] = 0xF0.toByte()
+        val negSweep = asm.offer(negFrame)!!
+        assertEquals(0L, negSweep.lowHz)
+        assertEquals(500_000L, negSweep.highHz)
     }
 }

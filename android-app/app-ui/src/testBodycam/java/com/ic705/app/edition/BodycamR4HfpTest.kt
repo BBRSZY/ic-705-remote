@@ -317,7 +317,7 @@ class BodycamR4HfpTest {
             initialAutoConnectAudio = false,
             initialAutoSyncDataOffMod = true
         )
-        coordinator.connect(wifiTransport, TransportConfig.Wifi("192.168.59.1", 50001, "testuser", "testpass"))
+        coordinator.connect(wifiTransport, TransportConfig.Wifi("192.0.2.10", 50001, "ic705", "testpass"))
 
         ctrl.syncDataOffModOnWifiReady()
         assertEquals(DataOffModInput.WLAN.wire, currentRigMod)
@@ -325,6 +325,92 @@ class BodycamR4HfpTest {
 
         ctrl.shutdown()
         coordinator.disconnectBlocking()
+        scope.cancel()
+    }
+
+    @Test
+    fun bluetoothLocalTxInjectorMutesMicMixerAndRestoresInNonCancellable() = runBlocking {
+        assertFalse(BodycamEditionProfile.supportsBluetoothLocalFileTx)
+        val commands = mutableListOf<String>()
+        val fakeShell = object : RootShellExecutor {
+            override fun writeSysfs(path: String, value: String): Boolean = true
+            override fun readSysfs(path: String): String? = null
+            override fun writeMultiple(commands: List<Pair<String, String>>): Boolean = true
+            override fun execCommand(command: String): String? {
+                commands += command
+                return when {
+                    command.contains("RC1=") -> "RC1=0\nRC5=0\nRC700=0\nRB700=Off"
+                    else -> "OK"
+                }
+            }
+            override fun close() {}
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val coordinator = RadioSessionCoordinator(scope = scope, audioEngine = null)
+        var completedCount = 0
+        var preparedCount = 0
+        var streamOpenedCount = 0
+        val injector = BodycamBluetoothLocalTxInjector(
+            appContext = null,
+            coordinator = coordinator,
+            scope = scope,
+            shell = fakeShell,
+            ioDispatcher = Dispatchers.Unconfined,
+            pcmDecoder = { _, _ ->
+                assertEquals(0, preparedCount) // 必须先完成解码再进 PTT
+                ByteArray(960)
+            },
+            pcmPlayer = { pcm, _, onStreamOpened ->
+                assertEquals(1, preparedCount)
+                assertEquals(960, pcm.size)
+                onStreamOpened()
+                streamOpenedCount++
+                true
+            }
+        )
+        injector.start(
+            uriString = "content://test/t1.wav",
+            gainDb = 0,
+            onPreparedToTransmit = {
+                preparedCount++
+                true
+            },
+            onCompleted = {
+                completedCount++
+            }
+        )
+
+        assertEquals(1, preparedCount)
+        assertEquals(1, streamOpenedCount)
+        assertEquals(1, completedCount)
+        assertTrue(commands.any { it.contains("tinymix 387 1") && it.contains("tinymix 391 1") && it.contains("tinymix 700 0") })
+        assertTrue(commands.any { it.contains("tinymix 940 0") && it.contains("tinymix 944 0") })
+        assertTrue(commands.any { it.contains("tinymix 700 1") && it.contains("tinymix 387 0") && it.contains("tinymix 391 0") })
+
+        // 解码失败时绝不进入 PTT
+        var failedPrepared = 0
+        var failedError: String? = null
+        val failInjector = BodycamBluetoothLocalTxInjector(
+            appContext = null,
+            coordinator = coordinator,
+            scope = scope,
+            shell = fakeShell,
+            ioDispatcher = Dispatchers.Unconfined,
+            pcmDecoder = { _, _ -> null }
+        )
+        failInjector.start(
+            uriString = "content://test/bad.wav",
+            gainDb = 0,
+            onPreparedToTransmit = {
+                failedPrepared++
+                true
+            },
+            onCompleted = { err ->
+                failedError = err
+            }
+        )
+        assertEquals(0, failedPrepared)
+        assertTrue(failedError?.contains("解码失败") == true)
         scope.cancel()
     }
 }

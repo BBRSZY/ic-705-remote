@@ -16,6 +16,8 @@ interface AudioPlaybackSink : Closeable {
     fun write(pcm: ByteArray): Int
     fun muteAndFlush()
     fun unmute()
+    /** 返回当前播放头已消耗的单声道采样帧数（默认 0，供本机试听等待尾音播完）。 */
+    fun playbackHeadPosition(): Int = 0
 }
 
 /** 上行采集源接口（可由纯 JVM 假实现替换做单测）。 */
@@ -133,6 +135,15 @@ class AndroidAudioTrackSink : AudioPlaybackSink {
             }
         } catch (_: IllegalStateException) {
             // 由上层关闭重建
+        }
+    }
+
+    override fun playbackHeadPosition(): Int {
+        val t = track ?: return 0
+        return try {
+            t.playbackHeadPosition
+        } catch (_: IllegalStateException) {
+            0
         }
     }
 

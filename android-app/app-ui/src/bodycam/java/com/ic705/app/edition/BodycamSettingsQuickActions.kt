@@ -79,7 +79,7 @@ object BodycamSettingsQuickActions {
         val hfpDisconnectBtn = root.findViewById<Button>(R.id.bodycamHfpDisconnectAudioButton)
         val hfpRefreshBtn = root.findViewById<Button>(R.id.bodycamHfpRefreshButton)
 
-        var manualExpanded = false
+        var manualExpanded = true
         var suppressHfpAutoCheck = false
 
         fun renderManualExpandState() {

@@ -295,4 +295,105 @@ class HalfDuplexAudioEngineTest {
         )
         engine.stop()
     }
+
+    @Test
+    fun localFileSourceOpenAndReadErrorsNotifyTerminationCallback() {
+        val events = mutableListOf<String>()
+        val transport = FakeAudioTransport()
+        val terminated = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val openFailSource = object : AudioCaptureSource {
+            override fun open() {
+                events += "open-fail"
+                throw IllegalStateException("文件无法解码")
+            }
+            override fun readFrame(buffer: ByteArray): Int = -1
+            override fun close() {
+                events += "close-fail"
+            }
+        }
+        val engine = HalfDuplexAudioEngine(
+            sinkFactory = { RecordingSink(events) },
+            sourceFactory = { RecordingSource(events) },
+            setAudioThreadPriority = {}
+        )
+        engine.setOnCustomTxSourceTerminated { reason -> terminated += reason }
+        engine.setTxSource(TxAudioSourceKind.LOCAL_AUDIO_FILE) { openFailSource }
+        engine.start(transport)
+
+        engine.onTxStateChanged(shouldMuteSpeaker = true, isTransmitting = true)
+        val deadline1 = System.currentTimeMillis() + 1_000L
+        while (terminated.isEmpty() && System.currentTimeMillis() < deadline1) {
+            Thread.sleep(10)
+        }
+        assertEquals(1, terminated.size)
+        assertTrue(terminated[0].contains("文件无法解码"))
+        engine.onTxStateChanged(shouldMuteSpeaker = false, isTransmitting = false)
+
+        // 再测 readFrame 返回负数错误码
+        terminated.clear()
+        val readErrSource = object : AudioCaptureSource {
+            override fun open() = Unit
+            override fun readFrame(buffer: ByteArray): Int = -3
+            override fun close() {
+                events += "close-read-err"
+            }
+        }
+        engine.setTxSource(TxAudioSourceKind.LOCAL_AUDIO_FILE) { readErrSource }
+        engine.onTxStateChanged(shouldMuteSpeaker = true, isTransmitting = true)
+        val deadline2 = System.currentTimeMillis() + 1_000L
+        while (terminated.isEmpty() && System.currentTimeMillis() < deadline2) {
+            Thread.sleep(10)
+        }
+        assertEquals(1, terminated.size)
+        assertTrue(terminated[0].contains("-3"))
+        engine.stop()
+    }
+
+    @Test
+    fun cancelTailAndResumeMicDoesNotReopenLocalFileSource() {
+        val events = mutableListOf<String>()
+        val transport = FakeAudioTransport()
+        val openCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val tailFinished = java.util.concurrent.atomic.AtomicInteger(0)
+        val localSource = object : AudioCaptureSource {
+            @Volatile private var stopped = false
+            override fun open() {
+                openCount.incrementAndGet()
+            }
+            override fun readFrame(buffer: ByteArray): Int {
+                if (stopped) return -1
+                Thread.sleep(10)
+                buffer.fill(1)
+                return buffer.size
+            }
+            override fun abort() {
+                stopped = true
+            }
+            override fun close() {
+                stopped = true
+            }
+        }
+        val engine = HalfDuplexAudioEngine(
+            sinkFactory = { RecordingSink(events) },
+            sourceFactory = { RecordingSource(events) },
+            setAudioThreadPriority = {}
+        )
+        engine.setTxSource(TxAudioSourceKind.LOCAL_AUDIO_FILE) { localSource }
+        engine.start(transport)
+        engine.onTxStateChanged(shouldMuteSpeaker = true, isTransmitting = true)
+        Thread.sleep(30)
+        assertEquals(1, openCount.get())
+
+        val tailFrames = List(10) { ByteArray(AudioConfig.FRAME_BYTES) }
+        assertTrue(engine.startTailFrames(tailFrames) { tailFinished.incrementAndGet() })
+        Thread.sleep(25)
+        engine.cancelTailAndResumeMic()
+        val deadline = System.currentTimeMillis() + 1_000L
+        while (tailFinished.get() == 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertEquals("本地文件源在尾音取消时不得被重新打开", 1, openCount.get())
+        assertEquals(1, tailFinished.get())
+        engine.stop()
+    }
 }

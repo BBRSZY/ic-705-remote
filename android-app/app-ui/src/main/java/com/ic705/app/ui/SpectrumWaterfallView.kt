@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.ic705.app.R
 import com.ic705.app.ScopeFpsOption
+import com.ic705.app.SpectrumPeakSummary
 import com.ic705.protocol.scope.ScopeMode
 import com.ic705.protocol.scope.ScopeSweep
 import kotlin.math.roundToInt
@@ -88,6 +89,31 @@ class SpectrumWaterfallView @JvmOverloads constructor(
     private val fillPath = Path()
     private val waterfallDst = RectF()
 
+    // 预分配 Peak 倒三角与顶标绘制对象，确保 onDraw() 零高频分配
+    private val peakTrianglePath = Path()
+    private val peakMarkerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFFFC83D")
+        style = Paint.Style.FILL
+    }
+    private val peakLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFFFE082")
+        textSize = density * 8.5f * textScale
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+    }
+    private val thresholdLinePaint = Paint().apply {
+        color = Color.parseColor("#AAFFC83D")
+        strokeWidth = density * 1.0f
+        style = Paint.Style.STROKE
+    }
+    private val peakFreqs = LongArray(MAX_DRAW_PEAKS)
+    private val peakAmps = IntArray(MAX_DRAW_PEAKS)
+    private var peakCount = 0
+    private var thresholdLineVisible = false
+    private var thresholdNoiseFloor = 0
+    private var thresholdDelta = 35
+    private val peakLabelBuffer = StringBuilder(16)
+
     private var waterfallWidth = ScopeSweep.IC705_POINTS
     private val waterfallHeight = 96
     private var waterfallPixels = IntArray(waterfallWidth * waterfallHeight)
@@ -145,11 +171,44 @@ class SpectrumWaterfallView @JvmOverloads constructor(
         }
     }
 
+    fun updatePeaks(peaks: List<SpectrumPeakSummary>) {
+        val nextCount = minOf(peaks.size, MAX_DRAW_PEAKS)
+        var changed = nextCount != peakCount
+        for (i in 0 until nextCount) {
+            val p = peaks[i]
+            if (!changed && (peakFreqs[i] != p.frequencyHz || peakAmps[i] != p.rawAmplitude)) {
+                changed = true
+            }
+            peakFreqs[i] = p.frequencyHz
+            peakAmps[i] = p.rawAmplitude
+        }
+        peakCount = nextCount
+        if (changed && visibility == VISIBLE && isAttachedToWindow) {
+            invalidate()
+        }
+    }
+
+    fun updateThresholdLine(noiseFloor: Int, delta: Int, visible: Boolean) {
+        if (thresholdNoiseFloor == noiseFloor &&
+            thresholdDelta == delta &&
+            thresholdLineVisible == visible
+        ) {
+            return
+        }
+        thresholdNoiseFloor = noiseFloor
+        thresholdDelta = delta
+        thresholdLineVisible = visible
+        if (visibility == VISIBLE && isAttachedToWindow) {
+            invalidate()
+        }
+    }
+
     fun clear() {
         removeCallbacks(deferredInvalidate)
         pendingInvalidate = false
         renderThrottle.reset()
         currentSweep = null
+        peakCount = 0
         waterfallPixels.fill(Color.BLACK)
         waterfallBitmap.setPixels(waterfallPixels, 0, waterfallWidth, 0, 0, waterfallWidth, waterfallHeight)
         invalidate()
@@ -260,10 +319,50 @@ class SpectrumWaterfallView @JvmOverloads constructor(
             canvas.drawLine(markerX, 0f, markerX, h, markerPaint)
         }
 
-        // 顶部边界标注：左上角 CTR(绿) + 中心频率(白)，右上角 SPAN ±50k
+        // 寻峰/哨兵水平门限线（noiseFloor + thresholdDelta 对应高度，零对象分配）
+        if (thresholdLineVisible && !sweep.outOfRange && sweep.pointCount > 1) {
+            val topPad = density * 14f * textScale
+            val drawH = (specBottom - topPad - density * 2f).coerceAtLeast(10f)
+            val triggerLevel = (thresholdNoiseFloor + thresholdDelta).coerceIn(0, ScopeSweep.WAVEFORM_MAX)
+            val norm = triggerLevel / ScopeSweep.WAVEFORM_MAX.toFloat()
+            val thresholdY = (specBottom - norm * drawH).coerceIn(topPad, specBottom)
+            canvas.drawLine(0f, thresholdY, w, thresholdY, thresholdLinePaint)
+        }
+
+        // Peak 倒三角 + 顶标频点（零高频对象分配）
+        if (!sweep.outOfRange && peakCount > 0 && sweep.highHz > sweep.lowHz) {
+            val topPad = density * 14f * textScale
+            val drawH = (specBottom - topPad - density * 2f).coerceAtLeast(10f)
+            val triHalfW = density * 3.5f
+            val triH = density * 5f
+            val spanD = (sweep.highHz - sweep.lowHz).toDouble()
+            val minLabelY = topPad + density * 2f
+            for (i in 0 until peakCount) {
+                val pHz = peakFreqs[i]
+                if (pHz !in sweep.lowHz..sweep.highHz) continue
+                val px = (((pHz - sweep.lowHz).toDouble() / spanD) * w).toFloat().coerceIn(triHalfW, w - triHalfW)
+                val normAmp = (peakAmps[i].coerceIn(0, ScopeSweep.WAVEFORM_MAX)) / ScopeSweep.WAVEFORM_MAX.toFloat()
+                val tipY = (specBottom - normAmp * drawH - density * 2f).coerceAtLeast(minLabelY)
+                peakTrianglePath.reset()
+                peakTrianglePath.moveTo(px, tipY)
+                peakTrianglePath.lineTo(px - triHalfW, tipY - triH)
+                peakTrianglePath.lineTo(px + triHalfW, tipY - triH)
+                peakTrianglePath.close()
+                canvas.drawPath(peakTrianglePath, peakMarkerPaint)
+
+                if (i < 3) {
+                    formatPeakShortMhzNoAlloc(pHz, peakLabelBuffer)
+                    val textX = px.coerceIn(density * 20f, w - density * 20f)
+                    val textY = (tipY - triH - density * 2f).coerceAtLeast(minLabelY)
+                    canvas.drawText(peakLabelBuffer, 0, peakLabelBuffer.length, textX, textY, peakLabelPaint)
+                }
+            }
+        }
+
+        // 顶部边界标注：左上角模式(CTR/FIX/SCR-F/SCR-C) + 中心频率(白)，右上角 SPAN ±50k
         val pad = density * 5f
         val textY = density * 11f * textScale
-        val modeLabel = if (sweep.mode == ScopeMode.CENTER) "CTR" else "FIX"
+        val modeLabel = sweep.mode.shortLabel
         modeLabelPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(modeLabel, pad, textY, modeLabelPaint)
 
@@ -310,8 +409,20 @@ class SpectrumWaterfallView @JvmOverloads constructor(
         fallback
     }
 
+    private fun formatPeakShortMhzNoAlloc(hz: Long, out: StringBuilder) {
+        out.setLength(0)
+        val khzTotal = (hz + 500L) / 1_000L
+        val mhz = khzTotal / 1_000L
+        val khz = khzTotal % 1_000L
+        out.append(mhz).append('.')
+        if (khz < 100L) out.append('0')
+        if (khz < 10L) out.append('0')
+        out.append(khz)
+    }
+
     companion object {
         private const val SPECTRUM_HEIGHT_RATIO = 0.44f
+        private const val MAX_DRAW_PEAKS = 5
 
         fun intervalMsForFps(fps: Int): Long = ScopeFpsOption.fromFps(fps).intervalMs
 

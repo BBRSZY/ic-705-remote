@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:parentTag="android.widget.LinearLayout">
+
+    <View
+        android:id="@+id/quickReplayDivider"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:background="@color/ic705_divider_metal"
+        android:tag="metal_divider" />
+
+    <!-- 上层：全宽内嵌 LCD 缓冲槽（左 4dp ICOM 仪器青竖条，录音中亮红 + REC / 已存 X 段 + 底部 3dp 轨道） -->
+    <LinearLayout
+        android:id="@+id/quickReplayLcdSlot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_quick_lcd_slot"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="30dp"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickReplayAccentBar"
+                android:layout_width="@dimen/ic705_quick_bar_width"
+                android:layout_height="match_parent"
+                android:background="@color/ic705_tile_cyan" />
+
+            <TextView
+                android:id="@+id/quickReplaySummaryText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingTop="5dp"
+                android:paddingBottom="5dp"
+                android:singleLine="true"
+                android:text="@string/quick_replay_summary_idle"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_section_text_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/quickReplaySavedText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="@color/ic705_text_secondary"
+                android:textSize="@dimen/ic705_caption_text_size"
+                tools:text="已存 3 段" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickReplayTrackBg"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/ic705_quick_track_height"
+            android:background="@color/ic705_quick_track_bg"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickReplayTrackFill"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0"
+                android:background="@color/ic705_tile_cyan" />
+
+            <View
+                android:id="@+id/quickReplayTrackRest"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="100" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 下层：3 等宽纯文字录播键（45dp 高）：30s回放 | REC | 列表 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/quickReplayToggleButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
+
+            <TextView
+                android:id="@+id/quickReplayToggleLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_replay_btn_play"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="@dimen/ic705_quick_btn_text_size"
+                app:autoSizeMinTextSize="9sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickReplayRecordButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
+
+            <TextView
+                android:id="@+id/quickReplayRecordLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_replay_btn_record"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="@dimen/ic705_quick_btn_text_size"
+                app:autoSizeMinTextSize="9sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickReplayListButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
+
+            <TextView
+                android:id="@+id/quickReplayListLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_replay_btn_list"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="@dimen/ic705_quick_btn_text_size"
+                app:autoSizeMinTextSize="9sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+    </LinearLayout>
+</merge>

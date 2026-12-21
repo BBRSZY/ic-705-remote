@@ -180,6 +180,35 @@ object FavoriteChannelsDialog {
             )
         )
 
+        // ∂F 硬件周边快扫入口（从功能设置页迁入「收藏夹与扫频」）
+        val dfEntryRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(hPadPx, 0, hPadPx, (8 * density).toInt())
+            layoutTransition = null
+        }
+        val dfEntryButton = createBarButton("硬件 ∂F 周边快扫（0x0E）").apply {
+            IcomFullScreenPage.styleDarkMetalButton(this, isLightTheme)
+            setOnClickListener {
+                DeltaFScanDialog.show(
+                    activity,
+                    coordinator,
+                    isLightTheme,
+                    DeltaFScanDialog.DialogMode.DF_SCAN_ONLY
+                )
+            }
+        }
+        dfEntryRow.addView(
+            dfEntryButton,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, actionBtnHeight)
+        )
+        bodyRoot.addView(
+            dfEntryRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
         // 列表顶部 1dp #484848 分隔线
         bodyRoot.addView(IcomFullScreenPage.buildDivider(activity, isLightTheme))
 

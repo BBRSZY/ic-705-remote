@@ -11,6 +11,7 @@ import com.ic705.hardware.PrimaryPttConfig
 import com.ic705.protocol.civ.CivFrame
 import com.ic705.protocol.meter.MeterId
 import com.ic705.protocol.scanner.ScanSpeedPreset
+import com.ic705.protocol.scope.SpectrumPeakDetector
 import com.ic705.protocol.transport.TransportKind
 import kotlin.math.roundToLong
 
@@ -66,7 +67,28 @@ data class MainModuleVisibility(
     val showMeters: Boolean = false,
     val showScope: Boolean = true,
     val showFunctionsAndLevels: Boolean = true,
-    val showTouchPtt: Boolean = true
+    val showTouchPtt: Boolean = true,
+    val showQuickScan: Boolean = true,
+    val showQuickPeak: Boolean = true,
+    val showQuickReplay: Boolean = true,
+    val showQuickVoiceSlots: Boolean = true
+)
+
+data class ControlsItemVisibility(
+    val showPre: Boolean = true,
+    val showNb: Boolean = true,
+    val showNr: Boolean = true,
+    val showAnf: Boolean = true,
+    val showComp: Boolean = true,
+    val showAtt: Boolean = true,
+    val showAgc: Boolean = true,
+    val showVox: Boolean = true,
+    val showMoni: Boolean = true,
+    val showLock: Boolean = true,
+    val showAf: Boolean = true,
+    val showRf: Boolean = true,
+    val showSql: Boolean = true,
+    val showPwr: Boolean = true
 )
 
 data class TxMeterPrefs(
@@ -148,6 +170,28 @@ enum class AppThemeMode(val id: String, val label: String) {
     }
 }
 
+data class TxTailPrefs(
+    val enabled: Boolean = false,
+    val modeId: String = "mdc1200",
+    val timingId: String = "post",
+    val signalingStandardId: String = "mdc1200",
+    val mdcUnitIdHex: String = "1234",
+    val mdcDurationMs: Int = 210,
+    val pretimeMs: Int = 40,
+    val preambleBytes: Int = 8,
+    val packetCount: Int = 1,
+    val postHoldMs: Int = 80,
+    val dtmfCode: String = "1234",
+    val fiveToneCode: String = "12345",
+    val classicToneId: String = "roger",
+    val callsign: String = "73",
+    val cwWpm: Int = 28,
+    val levelPercent: Int = 55,
+    val localFileUri: String? = null,
+    val localFileName: String? = null,
+    val rxDecodeEnabled: Boolean = true
+)
+
 data class TxAudioSlotConfig(
     val slotIndex: Int,
     val uri: String? = null,
@@ -169,7 +213,11 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         showMeters = storage.getBoolean(KEY_SHOW_METERS, defaults.showMeters),
         showScope = storage.getBoolean(KEY_SHOW_SCOPE, defaults.showScope),
         showFunctionsAndLevels = storage.getBoolean(KEY_SHOW_CONTROLS, defaults.showFunctionsAndLevels),
-        showTouchPtt = storage.getBoolean(KEY_SHOW_TOUCH_PTT, defaults.showTouchPtt)
+        showTouchPtt = storage.getBoolean(KEY_SHOW_TOUCH_PTT, defaults.showTouchPtt),
+        showQuickScan = storage.getBoolean(KEY_SHOW_QUICK_SCAN, defaults.showQuickScan),
+        showQuickPeak = storage.getBoolean(KEY_SHOW_QUICK_PEAK, defaults.showQuickPeak),
+        showQuickReplay = storage.getBoolean(KEY_SHOW_QUICK_REPLAY, defaults.showQuickReplay),
+        showQuickVoiceSlots = storage.getBoolean(KEY_SHOW_QUICK_VOICE_SLOTS, defaults.showQuickVoiceSlots)
     )
 
     fun saveModuleVisibility(visibility: MainModuleVisibility) {
@@ -177,6 +225,10 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         storage.putBoolean(KEY_SHOW_SCOPE, visibility.showScope)
         storage.putBoolean(KEY_SHOW_CONTROLS, visibility.showFunctionsAndLevels)
         storage.putBoolean(KEY_SHOW_TOUCH_PTT, visibility.showTouchPtt)
+        storage.putBoolean(KEY_SHOW_QUICK_SCAN, visibility.showQuickScan)
+        storage.putBoolean(KEY_SHOW_QUICK_PEAK, visibility.showQuickPeak)
+        storage.putBoolean(KEY_SHOW_QUICK_REPLAY, visibility.showQuickReplay)
+        storage.putBoolean(KEY_SHOW_QUICK_VOICE_SLOTS, visibility.showQuickVoiceSlots)
     }
 
     fun loadWifiPrefs(): WifiConnectionPrefs = WifiConnectionPrefs(
@@ -231,6 +283,32 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
 
     fun saveMicPrewarmEnabled(enabled: Boolean) {
         storage.putBoolean(KEY_MIC_PREWARM, enabled)
+    }
+
+    fun loadPeakThresholdDelta(): Int =
+        storage.getInt(KEY_PEAK_THRESHOLD_DELTA, SpectrumPeakDetector.DEFAULT_THRESHOLD_DELTA)
+            .coerceIn(SpectrumPeakDetector.MIN_THRESHOLD_DELTA, SpectrumPeakDetector.MAX_THRESHOLD_DELTA)
+
+    fun savePeakThresholdDelta(delta: Int) {
+        val clamped = delta.coerceIn(
+            SpectrumPeakDetector.MIN_THRESHOLD_DELTA,
+            SpectrumPeakDetector.MAX_THRESHOLD_DELTA
+        )
+        storage.putInt(KEY_PEAK_THRESHOLD_DELTA, clamped)
+    }
+
+    fun loadSentinelAutoJumpEnabled(): Boolean =
+        storage.getBoolean(KEY_SENTINEL_AUTO_JUMP, false)
+
+    fun saveSentinelAutoJumpEnabled(enabled: Boolean) {
+        storage.putBoolean(KEY_SENTINEL_AUTO_JUMP, enabled)
+    }
+
+    fun loadPeakWindowStrategy(): PeakWindowStrategy =
+        PeakWindowStrategy.fromId(storage.getString(KEY_PEAK_WINDOW_STRATEGY, null))
+
+    fun savePeakWindowStrategy(strategy: PeakWindowStrategy) {
+        storage.putString(KEY_PEAK_WINDOW_STRATEGY, strategy.id)
     }
 
     fun loadTxMeterPrefs(): TxMeterPrefs {
@@ -293,6 +371,61 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
 
     fun saveShowMainStatusBar(enabled: Boolean) {
         storage.putBoolean(KEY_SHOW_MAIN_STATUS_BAR, enabled)
+    }
+
+    fun loadShowExpPerfMonitor(): Boolean =
+        storage.getBoolean(KEY_SHOW_EXP_PERF_MONITOR, false)
+
+    fun saveShowExpPerfMonitor(enabled: Boolean) {
+        storage.putBoolean(KEY_SHOW_EXP_PERF_MONITOR, enabled)
+    }
+
+    fun loadStickyFreqBar(): Boolean =
+        storage.getBoolean(KEY_STICKY_FREQ_BAR, true)
+
+    fun saveStickyFreqBar(enabled: Boolean) {
+        storage.putBoolean(KEY_STICKY_FREQ_BAR, enabled)
+    }
+
+    fun loadAutoReconnectEnabled(): Boolean =
+        storage.getBoolean(KEY_AUTO_RECONNECT_ENABLED, true)
+
+    fun saveAutoReconnectEnabled(enabled: Boolean) {
+        storage.putBoolean(KEY_AUTO_RECONNECT_ENABLED, enabled)
+    }
+
+    fun loadControlsItemVisibility(): ControlsItemVisibility = ControlsItemVisibility(
+        showPre = storage.getBoolean(KEY_CTRL_PRE, true),
+        showNb = storage.getBoolean(KEY_CTRL_NB, true),
+        showNr = storage.getBoolean(KEY_CTRL_NR, true),
+        showAnf = storage.getBoolean(KEY_CTRL_ANF, true),
+        showComp = storage.getBoolean(KEY_CTRL_COMP, true),
+        showAtt = storage.getBoolean(KEY_CTRL_ATT, true),
+        showAgc = storage.getBoolean(KEY_CTRL_AGC, true),
+        showVox = storage.getBoolean(KEY_CTRL_VOX, true),
+        showMoni = storage.getBoolean(KEY_CTRL_MONI, true),
+        showLock = storage.getBoolean(KEY_CTRL_LOCK, true),
+        showAf = storage.getBoolean(KEY_CTRL_AF, true),
+        showRf = storage.getBoolean(KEY_CTRL_RF, true),
+        showSql = storage.getBoolean(KEY_CTRL_SQL, true),
+        showPwr = storage.getBoolean(KEY_CTRL_PWR, true)
+    )
+
+    fun saveControlsItemVisibility(vis: ControlsItemVisibility) {
+        storage.putBoolean(KEY_CTRL_PRE, vis.showPre)
+        storage.putBoolean(KEY_CTRL_NB, vis.showNb)
+        storage.putBoolean(KEY_CTRL_NR, vis.showNr)
+        storage.putBoolean(KEY_CTRL_ANF, vis.showAnf)
+        storage.putBoolean(KEY_CTRL_COMP, vis.showComp)
+        storage.putBoolean(KEY_CTRL_ATT, vis.showAtt)
+        storage.putBoolean(KEY_CTRL_AGC, vis.showAgc)
+        storage.putBoolean(KEY_CTRL_VOX, vis.showVox)
+        storage.putBoolean(KEY_CTRL_MONI, vis.showMoni)
+        storage.putBoolean(KEY_CTRL_LOCK, vis.showLock)
+        storage.putBoolean(KEY_CTRL_AF, vis.showAf)
+        storage.putBoolean(KEY_CTRL_RF, vis.showRf)
+        storage.putBoolean(KEY_CTRL_SQL, vis.showSql)
+        storage.putBoolean(KEY_CTRL_PWR, vis.showPwr)
     }
 
     fun loadLowPerformanceMode(defaultValue: Boolean = false): Boolean =
@@ -469,6 +602,66 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         }
     }
 
+    fun loadSwrBaselineRaw(): String? =
+        storage.getString(KEY_SWR_BASELINE_RAW, null)?.takeIf { it.isNotBlank() }
+
+    fun saveSwrBaselineRaw(raw: String) {
+        storage.putString(KEY_SWR_BASELINE_RAW, raw)
+    }
+
+    fun clearSwrBaseline() {
+        storage.remove(KEY_SWR_BASELINE_RAW)
+    }
+
+    fun loadTxTailPrefs(): TxTailPrefs = TxTailPrefs(
+        enabled = storage.getBoolean(KEY_TX_TAIL_ENABLED, false),
+        modeId = storage.getString(KEY_TX_TAIL_MODE, "mdc1200") ?: "mdc1200",
+        timingId = storage.getString(KEY_TX_TAIL_TIMING, "post") ?: "post",
+        signalingStandardId = storage.getString(KEY_TX_TAIL_SIGNALING_STD, "mdc1200") ?: "mdc1200",
+        mdcUnitIdHex = storage.getString(KEY_TX_TAIL_MDC_ID, "1234") ?: "1234",
+        mdcDurationMs = storage.getInt(KEY_TX_TAIL_MDC_DURATION_MS, 210).coerceIn(170, 450),
+        pretimeMs = storage.getInt(KEY_TX_TAIL_PRETIME_MS, 40).coerceIn(0, 500),
+        preambleBytes = storage.getInt(KEY_TX_TAIL_PREAMBLE_BYTES, 8).coerceIn(0, 40),
+        packetCount = storage.getInt(KEY_TX_TAIL_PACKET_COUNT, 1).coerceIn(1, 2),
+        postHoldMs = storage.getInt(KEY_TX_TAIL_POST_HOLD_MS, 80).coerceIn(40, 200),
+        dtmfCode = storage.getString(KEY_TX_TAIL_DTMF_CODE, "1234") ?: "1234",
+        fiveToneCode = storage.getString(KEY_TX_TAIL_FIVE_TONE_CODE, "12345") ?: "12345",
+        classicToneId = storage.getString(KEY_TX_TAIL_CLASSIC_TONE, "roger") ?: "roger",
+        callsign = storage.getString(KEY_TX_TAIL_CALLSIGN, "73") ?: "73",
+        cwWpm = storage.getInt(KEY_TX_TAIL_CW_WPM, 28).coerceIn(22, 32),
+        levelPercent = storage.getInt(KEY_TX_TAIL_LEVEL_PERCENT, 55).coerceIn(20, 90),
+        localFileUri = storage.getString(KEY_TX_TAIL_LOCAL_URI, null)?.takeIf { it.isNotBlank() },
+        localFileName = storage.getString(KEY_TX_TAIL_LOCAL_NAME, null)?.takeIf { it.isNotBlank() },
+        rxDecodeEnabled = storage.getBoolean(KEY_TX_TAIL_RX_DECODE, true)
+    )
+
+    fun saveTxTailPrefs(prefs: TxTailPrefs) {
+        storage.putBoolean(KEY_TX_TAIL_ENABLED, prefs.enabled)
+        storage.putString(KEY_TX_TAIL_MODE, prefs.modeId)
+        storage.putString(KEY_TX_TAIL_TIMING, prefs.timingId)
+        storage.putString(KEY_TX_TAIL_SIGNALING_STD, prefs.signalingStandardId)
+        storage.putString(KEY_TX_TAIL_MDC_ID, prefs.mdcUnitIdHex.trim().uppercase())
+        storage.putInt(KEY_TX_TAIL_MDC_DURATION_MS, prefs.mdcDurationMs.coerceIn(170, 450))
+        storage.putInt(KEY_TX_TAIL_PRETIME_MS, prefs.pretimeMs.coerceIn(0, 500))
+        storage.putInt(KEY_TX_TAIL_PREAMBLE_BYTES, prefs.preambleBytes.coerceIn(0, 40))
+        storage.putInt(KEY_TX_TAIL_PACKET_COUNT, prefs.packetCount.coerceIn(1, 2))
+        storage.putInt(KEY_TX_TAIL_POST_HOLD_MS, prefs.postHoldMs.coerceIn(40, 200))
+        storage.putString(KEY_TX_TAIL_DTMF_CODE, prefs.dtmfCode.trim().uppercase())
+        storage.putString(KEY_TX_TAIL_FIVE_TONE_CODE, prefs.fiveToneCode.trim())
+        storage.putString(KEY_TX_TAIL_CLASSIC_TONE, prefs.classicToneId)
+        storage.putString(KEY_TX_TAIL_CALLSIGN, prefs.callsign.trim().uppercase())
+        storage.putInt(KEY_TX_TAIL_CW_WPM, prefs.cwWpm.coerceIn(22, 32))
+        storage.putInt(KEY_TX_TAIL_LEVEL_PERCENT, prefs.levelPercent.coerceIn(20, 90))
+        if (prefs.localFileUri.isNullOrBlank()) {
+            storage.remove(KEY_TX_TAIL_LOCAL_URI)
+            storage.remove(KEY_TX_TAIL_LOCAL_NAME)
+        } else {
+            storage.putString(KEY_TX_TAIL_LOCAL_URI, prefs.localFileUri)
+            storage.putString(KEY_TX_TAIL_LOCAL_NAME, prefs.localFileName ?: "")
+        }
+        storage.putBoolean(KEY_TX_TAIL_RX_DECODE, prefs.rxDecodeEnabled)
+    }
+
     companion object {
         const val PREFS_NAME = "ic705_prefs"
         private const val KEY_HOST = "host"
@@ -483,6 +676,10 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         private const val KEY_SHOW_SCOPE = "show_module_scope"
         private const val KEY_SHOW_CONTROLS = "show_module_controls"
         private const val KEY_SHOW_TOUCH_PTT = "show_module_touch_ptt"
+        private const val KEY_SHOW_QUICK_SCAN = "show_module_quick_scan"
+        private const val KEY_SHOW_QUICK_PEAK = "show_module_quick_peak"
+        private const val KEY_SHOW_QUICK_REPLAY = "show_module_quick_replay"
+        private const val KEY_SHOW_QUICK_VOICE_SLOTS = "show_module_quick_voice_slots"
         private const val KEY_TOUCH_PTT_TOGGLE_MODE = "touch_ptt_toggle_mode"
         private const val KEY_TX_METER_COUNT = "tx_meter_count"
         private const val KEY_TX_METER_IDS = "tx_meter_ids"
@@ -494,6 +691,23 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         private const val KEY_CONTROL_LEVEL_COUNT = "control_level_count"
         private const val KEY_CONTROL_LEVEL_IDS = "control_level_ids"
         private const val KEY_SHOW_MAIN_STATUS_BAR = "show_main_status_bar"
+        private const val KEY_SHOW_EXP_PERF_MONITOR = "show_exp_perf_monitor"
+        private const val KEY_STICKY_FREQ_BAR = "sticky_freq_bar"
+        private const val KEY_AUTO_RECONNECT_ENABLED = "auto_reconnect_enabled"
+        private const val KEY_CTRL_PRE = "ctrl_vis_pre"
+        private const val KEY_CTRL_NB = "ctrl_vis_nb"
+        private const val KEY_CTRL_NR = "ctrl_vis_nr"
+        private const val KEY_CTRL_ANF = "ctrl_vis_anf"
+        private const val KEY_CTRL_COMP = "ctrl_vis_comp"
+        private const val KEY_CTRL_ATT = "ctrl_vis_att"
+        private const val KEY_CTRL_AGC = "ctrl_vis_agc"
+        private const val KEY_CTRL_VOX = "ctrl_vis_vox"
+        private const val KEY_CTRL_MONI = "ctrl_vis_moni"
+        private const val KEY_CTRL_LOCK = "ctrl_vis_lock"
+        private const val KEY_CTRL_AF = "ctrl_vis_af"
+        private const val KEY_CTRL_RF = "ctrl_vis_rf"
+        private const val KEY_CTRL_SQL = "ctrl_vis_sql"
+        private const val KEY_CTRL_PWR = "ctrl_vis_pwr"
         private const val KEY_LOW_PERF_MODE = "low_performance_mode"
         private const val KEY_SCOPE_FPS = "scope_fps"
         private const val KEY_TX_AUDIO_SOURCE_MODE = "tx_audio_source_mode"
@@ -505,6 +719,29 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         private const val KEY_TX_AUDIO_SLOT_PREFIX = "tx_audio_slot_"
         private const val KEY_TX_AUDIO_SLOTS_MIGRATED = "tx_audio_slots_migrated"
         private const val KEY_FAVORITE_SCAN_SPEED = "favorite_scan_speed"
+        private const val KEY_PEAK_THRESHOLD_DELTA = "peak_threshold_delta"
+        private const val KEY_SENTINEL_AUTO_JUMP = "sentinel_auto_jump_enabled"
+        private const val KEY_PEAK_WINDOW_STRATEGY = "peak_window_strategy"
+        private const val KEY_SWR_BASELINE_RAW = "swr_baseline_curve_raw"
+        private const val KEY_TX_TAIL_ENABLED = "tx_tail_enabled"
+        private const val KEY_TX_TAIL_MODE = "tx_tail_mode"
+        private const val KEY_TX_TAIL_TIMING = "tx_tail_timing"
+        private const val KEY_TX_TAIL_SIGNALING_STD = "tx_tail_signaling_std"
+        private const val KEY_TX_TAIL_MDC_ID = "tx_tail_mdc_id"
+        private const val KEY_TX_TAIL_MDC_DURATION_MS = "tx_tail_mdc_duration_ms"
+        private const val KEY_TX_TAIL_PRETIME_MS = "tx_tail_pretime_ms"
+        private const val KEY_TX_TAIL_PREAMBLE_BYTES = "tx_tail_preamble_bytes"
+        private const val KEY_TX_TAIL_PACKET_COUNT = "tx_tail_packet_count"
+        private const val KEY_TX_TAIL_POST_HOLD_MS = "tx_tail_post_hold_ms"
+        private const val KEY_TX_TAIL_DTMF_CODE = "tx_tail_dtmf_code"
+        private const val KEY_TX_TAIL_FIVE_TONE_CODE = "tx_tail_five_tone_code"
+        private const val KEY_TX_TAIL_CLASSIC_TONE = "tx_tail_classic_tone"
+        private const val KEY_TX_TAIL_CALLSIGN = "tx_tail_callsign"
+        private const val KEY_TX_TAIL_CW_WPM = "tx_tail_cw_wpm"
+        private const val KEY_TX_TAIL_LEVEL_PERCENT = "tx_tail_level_percent"
+        private const val KEY_TX_TAIL_LOCAL_URI = "tx_tail_local_uri"
+        private const val KEY_TX_TAIL_LOCAL_NAME = "tx_tail_local_name"
+        private const val KEY_TX_TAIL_RX_DECODE = "tx_tail_rx_decode_enabled"
         const val TX_AUDIO_SLOT_COUNT = 6
 
         fun stripFileExtension(rawName: String): String {

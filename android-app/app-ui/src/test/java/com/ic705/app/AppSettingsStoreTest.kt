@@ -343,7 +343,7 @@ class AppSettingsStoreTest {
         assertFalse(slots1[1].isBound())
 
         // 写入 T2..T6、切换默认槽位与清空 T1
-        migratedStore.saveTxAudioSlot(TxAudioSlotConfig(2, "content://audio/2", "sample_id.mp3"))
+        migratedStore.saveTxAudioSlot(TxAudioSlotConfig(2, "content://audio/2", "ba7ndz.mp3"))
         migratedStore.saveTxAudioSlot(TxAudioSlotConfig(6, "content://audio/6", "beacon.m4a"))
         migratedStore.saveSelectedTxAudioSlot(2)
         migratedStore.clearTxAudioSlot(1)
@@ -353,7 +353,7 @@ class AppSettingsStoreTest {
         assertEquals(2, reloaded.loadSelectedTxAudioSlot())
         assertFalse(slots2[0].isBound())
         assertEquals("未设置", slots2[0].shortLabel())
-        assertEquals("sample_id", slots2[1].displayName)
+        assertEquals("ba7ndz", slots2[1].displayName)
         assertEquals("beacon", slots2[5].displayName)
     }
 }
