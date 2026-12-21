@@ -163,7 +163,7 @@ class TxTailAudioTest {
     @Test
     fun cwCallsign_longStringIsTruncatedTo175Frames() {
         val frames = TxTailToneSynthesizer.synthesizeCwCallsign(
-            "BG5ABC/P QRZ DE BG5ABC/P TEST 1234567890",
+            "BG5ABC/P QRZ DE BG5ABC/P TEST testpass90",
             wpm = 15
         )
         assertValidFrames(frames, expectedFrames = 175)

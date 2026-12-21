@@ -128,6 +128,13 @@ class SettingsActivity : AppCompatActivity() {
             feedbackPowerContainer = binding.bodycamFeedbackPowerContainer,
             coordinator = coordinator
         )
+        binding.settingsBtTitleText.setText(
+            if (editionProfile.supportsBluetoothVoice) {
+                R.string.icom_set_row_bt_hfp
+            } else {
+                R.string.icom_set_row_bt_spp
+            }
+        )
         // 第 3 条入口始终可见；仅按 AppEditionProfile 注入结果控制子容器显隐并动态切换标题（零 FLAVOR 分支）
         hasDisplayFeedbackInjection = binding.bodycamFeedbackPowerContainer.childCount > 0
         binding.settingsRowDisplayFeedback.visibility = View.VISIBLE
@@ -255,7 +262,13 @@ class SettingsActivity : AppCompatActivity() {
                 binding.subpageWifi.scrollTo(0, 0)
             }
             ActiveView.BLUETOOTH -> {
-                binding.settingsHeaderTitleText.setText(R.string.icom_set_subpage_bt_title)
+                binding.settingsHeaderTitleText.setText(
+                    if (editionProfile.supportsBluetoothVoice) {
+                        R.string.icom_set_subpage_bt_title
+                    } else {
+                        R.string.icom_set_subpage_bt_spp_title
+                    }
+                )
                 binding.subpageBluetooth.scrollTo(0, 0)
             }
             ActiveView.DISPLAY_FEEDBACK -> {

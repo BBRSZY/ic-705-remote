@@ -172,15 +172,16 @@ class FeatureSettingsActivity : AppCompatActivity() {
         when (target) {
             ActiveView.MENU -> {
                 binding.menuHeaderTitleText.text = getString(R.string.icom_menu_title)
-                binding.menuPageBadgeText.visibility = View.VISIBLE
-                binding.menuPageDotsContainer.visibility = View.VISIBLE
-                binding.menuSubpageFooterHintText.visibility = View.GONE
                 val cols = editionProfile.menuGridColumns
                 val rows = editionProfile.menuGridRows
                 val totalPages = IcomMenuCatalog.pageCount(
                     IcomMenuCatalog.defaultItems.size,
                     IcomMenuCatalog.pageSize(cols, rows)
                 )
+                val showPaging = IcomMenuCatalog.shouldShowPageIndicators(totalPages)
+                binding.menuPageBadgeText.visibility = if (showPaging) View.VISIBLE else View.INVISIBLE
+                binding.menuPageDotsContainer.visibility = if (showPaging) View.VISIBLE else View.GONE
+                binding.menuSubpageFooterHintText.visibility = View.GONE
                 binding.menuPageBadgeText.text = "${IcomMenuCatalog.clampPageIndex(currentPage, totalPages) + 1}/$totalPages"
             }
             ActiveView.TX_TAIL -> {
@@ -229,6 +230,34 @@ class FeatureSettingsActivity : AppCompatActivity() {
         tileBadgeViews.clear()
 
         val gapPx = resources.getDimensionPixelSize(R.dimen.ic705_menu_grid_gap)
+        val gridPadPx = resources.getDimensionPixelSize(R.dimen.ic705_menu_grid_padding)
+        val compactCentered = editionProfile.layoutPolicy.compactCenteredMenuGrid
+        val compactRowHeightPx = if (compactCentered) {
+            binding.menuGridLayer.gravity = Gravity.CENTER_VERTICAL
+            container.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            val availW = (binding.menuGridLayer.width - binding.menuGridLayer.paddingLeft - binding.menuGridLayer.paddingRight)
+                .takeIf { it > 0 }
+                ?: (resources.displayMetrics.widthPixels - gridPadPx * 2)
+            val availH = (binding.menuGridLayer.height - binding.menuGridLayer.paddingTop - binding.menuGridLayer.paddingBottom)
+                .coerceAtLeast(0)
+            IcomMenuCatalog.computeCompactRowHeightPx(
+                availableWidthPx = availW,
+                availableHeightPx = availH,
+                columns = cols,
+                rows = rows,
+                gapPx = gapPx
+            )
+        } else {
+            binding.menuGridLayer.gravity = Gravity.NO_GRAVITY
+            container.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+            0
+        }
         val inflater = LayoutInflater.from(this)
         val isBtMode = coordinator.uiState.value.transportKind == TransportKind.BLUETOOTH_SPP
         lastBluetoothModeFlag = isBtMode
@@ -236,11 +265,18 @@ class FeatureSettingsActivity : AppCompatActivity() {
         for (r in 0 until rows) {
             val rowLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f
-                ).apply {
+                layoutParams = if (compactCentered) {
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        compactRowHeightPx
+                    )
+                } else {
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        0,
+                        1f
+                    )
+                }.apply {
                     if (r < rows - 1) bottomMargin = gapPx
                 }
             }
@@ -305,6 +341,9 @@ class FeatureSettingsActivity : AppCompatActivity() {
 
         renderPageDots(page.pageIndex, page.totalPages)
         if (activeView == ActiveView.MENU) {
+            val showPaging = IcomMenuCatalog.shouldShowPageIndicators(page.totalPages)
+            binding.menuPageBadgeText.visibility = if (showPaging) View.VISIBLE else View.INVISIBLE
+            binding.menuPageDotsContainer.visibility = if (showPaging) View.VISIBLE else View.GONE
             binding.menuPageBadgeText.text = "${page.pageIndex + 1}/${page.totalPages}"
         }
     }
@@ -312,6 +351,10 @@ class FeatureSettingsActivity : AppCompatActivity() {
     private fun renderPageDots(activeIndex: Int, totalPages: Int) {
         val dotsContainer = binding.menuPageDotsContainer
         dotsContainer.removeAllViews()
+        if (!IcomMenuCatalog.shouldShowPageIndicators(totalPages)) {
+            dotsContainer.visibility = View.GONE
+            return
+        }
         val dotSize = resources.getDimensionPixelSize(R.dimen.ic705_menu_page_dot_size)
         val dotGap = resources.getDimensionPixelSize(R.dimen.ic705_menu_page_dot_gap)
         val dotTextSizePx = resources.getDimension(R.dimen.ic705_menu_page_dot_text_size)

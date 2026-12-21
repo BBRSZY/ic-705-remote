@@ -1,5 +1,27 @@
 # 更新日志（CHANGELOG）
 
+## [0.3.0] - 2026-12-21
+
+### 通用手机端（generic）全面屏与大屏专项适配
+- **全面屏安全边距与清单闭环**：
+  - 升级 `GenericWindowInsetsHelper`，支持状态栏与导航栏图标随深/亮主题自动反色、短边异形屏挖孔兼容及防重复累加安全边距；
+  - 扩展 `EditionLayoutPolicy` 全屏弹窗安全边距接口并接入 `IcomFullScreenPage`，统一解决 4 个全屏功能弹窗的顶部挖孔与底部手势条遮挡问题；
+  - 在 `generic/AndroidManifest.xml` 显式补齐 `FeatureSettingsActivity` 的硬件加速与竖屏声明。
+- **主屏大屏尺寸体系与 2×2 语义快捷面板**：
+  - 建立 `generic` 专属尺寸体系（`src/generic/res/values/dimens.xml`）：频谱瀑布图横向占比扩至 86.5%（左控键缩窄 1/3、高 100dp）、10 枚功能键与 4 条电平滑块扁平紧凑化、发射多用表与待机 S 表高度提升 25%（待机 S 表刻度柱绘制占比同步增强，保持 `MeterBarView.onDraw()` 零对象分配）、底部 PTT 增高至 70dp，首次安装默认开启多用表；
+  - 主界面 4 组快捷模块在通用端升级为按功能语义两行 `38% : 62%`（`1.0 : 1.65`）对齐并列（频率搜索行 `SCAN | PEAK`、音频语音行 `REC | T1–T6`，任一模块隐藏时同行另一模块自动铺满），执法记录仪端 `bodycam` 保持原有 4 块纵向顺序零变化。
+
+### MENU 3×3 高清升级与 SET 适配
+- **MENU 3×3 功能菜单与 384×384 高清透明图标**：
+  - 9 枚 IC-705 原厂风格 `MENU` 功能图标全量升级为 `384×384` RGBA 高清透明切图；
+  - 通用手机端 `MENU` 3×3 网格保持 3 行均分铺满屏幕，单页（`totalPages == 1`）时自动隐藏右上角 `1/1` 角标与底栏孤立 `1` 号页码圆点。
+- **SET 连接设置页能力位动态标题**：
+  - 第 2 行蓝牙设置入口及子页顶栏按 `AppEditionProfile.supportsBluetoothVoice` 动态切换文案（通用端显示「蓝牙 SPP 连接」，执法记录仪端保持「蓝牙与 HFP 语音」），保持主源码零风味分支判断。
+
+### 稳定性与防回归测试
+- **双风味布局 `autoSize` 静态防崩溃红线单测**：
+  - 新增 `LayoutAutoSizeSafetyTest`，自动合并校验双风味全部 `dimens` 与布局 XML 中的 `autoSizeMinTextSize < autoSizeMaxTextSize` 区间，并解耦通用端快捷模块按钮字号（`12sp`）与功能磁贴字号（`10sp`），杜绝启动 inflate 异常。
+
 ## [0.2.0] - 2026-12-21
 
 ### 新增功能

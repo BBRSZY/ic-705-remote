@@ -1,6 +1,7 @@
 package com.ic705.app.edition
 
 import android.app.Activity
+import android.app.Dialog
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -29,15 +30,21 @@ internal object GenericEditionProfile : AppEditionProfile {
 
     override val layoutPolicy: EditionLayoutPolicy = object : EditionLayoutPolicy {
         override val defaultModuleVisibility: MainModuleVisibility = MainModuleVisibility(
-            showMeters = false,
+            showMeters = true,
             showScope = true,
             showFunctionsAndLevels = true
         )
         override val defaultLowPerformanceMode: Boolean = false
         override val defaultScopeFps: Int = 20
+        override val twoRowSideBySideQuickModules: Boolean = true
+        override val compactCenteredMenuGrid: Boolean = false
 
         override fun applyWindowInsets(activity: Activity, rootView: View) {
             GenericWindowInsetsHelper.apply(activity, rootView)
+        }
+
+        override fun applyDialogWindowInsets(dialog: Dialog, rootView: View, isLightTheme: Boolean) {
+            GenericWindowInsetsHelper.applyDialog(dialog, rootView, isLightTheme)
         }
     }
 

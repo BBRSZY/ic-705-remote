@@ -23,6 +23,11 @@ class EditionProfileTest {
         assertEquals("generic", profile.editionId)
         assertEquals(3, profile.menuGridColumns)
         assertEquals(3, profile.menuGridRows)
+        assertTrue(profile.layoutPolicy.defaultModuleVisibility.showMeters)
+        assertTrue(profile.layoutPolicy.twoRowSideBySideQuickModules)
+        assertFalse(profile.layoutPolicy.compactCenteredMenuGrid)
+        assertFalse(profile.supportsBluetoothVoice)
+        assertFalse(profile.supportsBluetoothLocalFileTx)
         assertFalse(profile.layoutPolicy.defaultLowPerformanceMode)
         assertEquals(20, profile.layoutPolicy.defaultScopeFps)
         assertEquals(HardwareKeyPolicy.GENERIC_ANDROID, profile.pttKeyPolicy.hardwareKeyPolicy)
@@ -81,6 +86,44 @@ class EditionProfileTest {
         assertEquals(ViewPadding(8, 100, 8, 54), first)
         assertEquals(first, second)
         assertEquals(ViewPadding(8, 4, 8, 30), negativeClamped)
+    }
+
+    @Test
+    fun systemBarAppearanceMatchesLightAndDarkThemes() {
+        val darkAppearance = GenericWindowInsetsHelper.resolveSystemBarAppearance(isLightTheme = false)
+        assertFalse(darkAppearance.lightStatusBars)
+        assertFalse(darkAppearance.lightNavigationBars)
+
+        val lightAppearance = GenericWindowInsetsHelper.resolveSystemBarAppearance(isLightTheme = true)
+        assertTrue(lightAppearance.lightStatusBars)
+        assertTrue(lightAppearance.lightNavigationBars)
+    }
+
+    @Test
+    fun compactMenuRowHeightAndSinglePageIndicatorsFollowGenericSpec() {
+        assertFalse(com.ic705.app.IcomMenuCatalog.shouldShowPageIndicators(totalPages = 1))
+        assertTrue(com.ic705.app.IcomMenuCatalog.shouldShowPageIndicators(totalPages = 2))
+
+        // 1080x2400 (density ~2.625): availW=1017px, availH=1780px, 3x3, gap=26px
+        val rowH = com.ic705.app.IcomMenuCatalog.computeCompactRowHeightPx(
+            availableWidthPx = 1017,
+            availableHeightPx = 1780,
+            columns = 3,
+            rows = 3,
+            gapPx = 26
+        )
+        // tileW = (1017 - 52) / 3 = 321, desiredRowH = (321 * 1.08) = 346
+        assertEquals(346, rowH)
+
+        // 分屏/矮屏下应夹紧在容器可用总高度内不溢出
+        val clampedRowH = com.ic705.app.IcomMenuCatalog.computeCompactRowHeightPx(
+            availableWidthPx = 1017,
+            availableHeightPx = 700,
+            columns = 3,
+            rows = 3,
+            gapPx = 26
+        )
+        assertEquals((700 - 52) / 3, clampedRowH)
     }
 
     @Test

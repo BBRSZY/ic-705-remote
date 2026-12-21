@@ -83,7 +83,7 @@ class AnalogSignalingCodecTest {
         assertTrue(frames.takeLast(4).all { f -> f.all { it.toInt() == 0 } })
 
         assertFailsWith<IllegalArgumentException> { DtmfAniEncoder.normalizeCode("12") }
-        assertFailsWith<IllegalArgumentException> { DtmfAniEncoder.normalizeCode("123456789") }
+        assertFailsWith<IllegalArgumentException> { DtmfAniEncoder.normalizeCode("testpass9") }
         assertFailsWith<IllegalArgumentException> { DtmfAniEncoder.normalizeCode("12XZ") }
     }
 

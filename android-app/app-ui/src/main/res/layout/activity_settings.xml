@@ -229,12 +229,13 @@
                     android:paddingBottom="10dp">
 
                     <TextView
+                        android:id="@+id/settingsBtTitleText"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:includeFontPadding="false"
                         android:maxLines="1"
                         android:singleLine="true"
-                        android:text="蓝牙与 HFP 语音"
+                        android:text="@string/icom_set_row_bt_hfp"
                         android:textColor="@color/ic705_text_primary"
                         android:textSize="@dimen/ic705_body_text_size"
                         android:textStyle="bold" />

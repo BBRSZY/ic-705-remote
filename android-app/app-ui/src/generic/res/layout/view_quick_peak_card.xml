@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:parentTag="android.widget.LinearLayout">
+
+    <View
+        android:id="@+id/quickPeakDivider"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:background="@color/ic705_divider_metal"
+        android:tag="metal_divider" />
+
+    <!-- generic 右列（62% 宽）PEAK 顶栏：左 4dp 青竖条 + PEAK + 阈值胶囊 + 忽略计数，与左侧 SCAN 28dp 顶栏等高 -->
+    <LinearLayout
+        android:id="@+id/quickPeakLcdSlot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_quick_lcd_slot"
+        android:gravity="center_vertical"
+        android:minHeight="28dp"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/quickPeakAccentBar"
+            android:layout_width="@dimen/ic705_quick_bar_width"
+            android:layout_height="match_parent"
+            android:background="@color/ic705_tile_cyan" />
+
+        <TextView
+            android:id="@+id/quickPeakSummaryText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:singleLine="true"
+            android:text="@string/quick_peak_summary_idle"
+            android:textColor="@color/ic705_text_primary"
+            android:textSize="@dimen/ic705_section_text_size"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/quickPeakThresholdPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_quick_amber_pill"
+            android:fontFamily="monospace"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingStart="5dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="5dp"
+            android:paddingBottom="2dp"
+            android:singleLine="true"
+            android:textColor="@color/ic705_text_secondary"
+            android:textSize="@dimen/ic705_caption_text_size"
+            tools:text="+30dB" />
+
+        <TextView
+            android:id="@+id/quickPeakIgnoredText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:fontFamily="monospace"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:textColor="@color/ic705_text_secondary"
+            android:textSize="@dimen/ic705_caption_text_size"
+            tools:text="忽略 0" />
+    </LinearLayout>
+
+    <!-- 上排 2 开关（33dp 高，与左侧 SCAN 第 1 键齐平）：哨兵 OFF/ON | 自动跳频 OFF/ON -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/quickPeakSentinelButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
+
+            <TextView
+                android:id="@+id/quickPeakSentinelLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_peak_btn_sentinel"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="12sp"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickPeakAutoJumpButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
+
+            <TextView
+                android:id="@+id/quickPeakAutoJumpLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_peak_btn_auto_jump_off"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="12sp"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 下排 3 等宽键（38dp 高，与左侧 SCAN 第 2 键齐平，10-12sp 自适应防折行）：最强峰 | 下一峰 | 忽略60s -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/ic705_row_gap"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/quickPeakMaxButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
+
+            <TextView
+                android:id="@+id/quickPeakMaxLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_peak_btn_max"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="12sp"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickPeakNextButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
+
+            <TextView
+                android:id="@+id/quickPeakNextLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_peak_btn_next"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="12sp"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickPeakIgnoreButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
+
+            <TextView
+                android:id="@+id/quickPeakIgnoreLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_peak_btn_ignore"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="12sp"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+    </LinearLayout>
+</merge>

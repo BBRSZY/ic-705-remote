@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:parentTag="android.widget.LinearLayout">
+
+    <View
+        android:id="@+id/quickScanDivider"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:background="@color/ic705_divider_metal"
+        android:tag="metal_divider" />
+
+    <!-- generic 并列左卡顶栏：左 4dp 青竖条 + SCAN / 收藏 X CH + 右上角紧凑 SET 按钮 + 底边 3dp 进度轨 -->
+    <LinearLayout
+        android:id="@+id/quickScanLcdSlot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_quick_lcd_slot"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="25dp"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickScanAccentBar"
+                android:layout_width="@dimen/ic705_quick_bar_width"
+                android:layout_height="match_parent"
+                android:background="@color/ic705_tile_cyan" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
+
+                <TextView
+                    android:id="@+id/quickScanSummaryText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:text="@string/quick_scan_summary_idle"
+                    android:textColor="@color/ic705_text_primary"
+                    android:textSize="@dimen/ic705_caption_text_size"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/quickScanFavCountText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="monospace"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:textColor="@color/ic705_text_secondary"
+                    android:textSize="@dimen/ic705_caption_text_size"
+                    tools:text="· 0CH" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/quickScanSettingsButton"
+                android:layout_width="wrap_content"
+                android:layout_height="21dp"
+                android:layout_marginEnd="3dp"
+                android:background="@drawable/bg_tile_glass"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="32dp"
+                android:orientation="horizontal"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp">
+
+                <TextView
+                    android:id="@+id/quickScanSettingsLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:text="@string/quick_scan_btn_settings"
+                    android:textColor="@color/ic705_text_primary"
+                    android:textSize="@dimen/ic705_caption_text_size"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickScanTrackBg"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/ic705_quick_track_height"
+            android:background="@color/ic705_quick_track_bg"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/quickScanTrackFill"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0"
+                android:background="@color/ic705_tile_cyan" />
+
+            <View
+                android:id="@+id/quickScanTrackRest"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="100" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 下方：竖排两枚全宽纯文字主按钮（∂F SCAN / 收藏 SCAN） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/quickScanDfButton"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
+
+            <TextView
+                android:id="@+id/quickScanDfLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_scan_btn_df"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="@dimen/ic705_quick_btn_text_size"
+                app:autoSizeMinTextSize="9sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickScanFavButton"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_marginTop="@dimen/ic705_row_gap"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
+
+            <TextView
+                android:id="@+id/quickScanFavLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_scan_btn_fav"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="@dimen/ic705_quick_btn_text_size"
+                app:autoSizeMinTextSize="9sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+    </LinearLayout>
+</merge>

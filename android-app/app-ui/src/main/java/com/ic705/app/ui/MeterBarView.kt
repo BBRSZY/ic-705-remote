@@ -41,6 +41,7 @@ class MeterBarView @JvmOverloads constructor(
 
     private val density = resources.displayMetrics.density
     private val textScale: Float = readFloatDimen(R.dimen.ic705_meter_text_scale, 1.0f).coerceIn(0.8f, 1.8f)
+    private val rxFillBoost: Float = readFloatDimen(R.dimen.ic705_meter_rx_fill_boost, 1.0f).coerceIn(1.0f, 1.25f)
 
     private val trackPaint = Paint().apply {
         color = COLOR_TRACK
@@ -208,7 +209,7 @@ class MeterBarView @JvmOverloads constructor(
         val d = density * METER_SCALE * textScale
         labelPaint.textSize = density * LABEL_TEXT_DP * METER_SCALE * textScale
         valuePaint.textSize = density * VALUE_TEXT_DP * METER_SCALE * textScale
-        tickTextPaint.textSize = density * TICK_TEXT_DP * METER_SCALE * textScale
+        tickTextPaint.textSize = density * TICK_TEXT_DP * METER_SCALE * textScale * rxFillBoost
 
         val textColor = if (isLightTheme) COLOR_LIGHT_TEXT else COLOR_PURE_WHITE
         val mutedColor = if (isLightTheme) COLOR_LIGHT_MUTED else COLOR_MUTED
@@ -227,9 +228,10 @@ class MeterBarView @JvmOverloads constructor(
         val barRight = leftZoneRight.coerceAtLeast(barLeft + d * 60f)
         val barWidth = barRight - barLeft
 
-        // 顶部白/红标尺线 + 刻度文字
-        val tickTextY = d * 9.5f
-        val tickLineY = d * 12.5f
+        // 顶部白/红标尺线 + 刻度文字（rxFillBoost > 1 时适度收紧上下留白，增高 S 刻度柱占比，零对象分配）
+        val tightRx = rxFillBoost > 1.01f
+        val tickTextY = d * (if (tightRx) 8.6f else 9.5f)
+        val tickLineY = d * (if (tightRx) 11.4f else 12.5f)
         val tickTop = tickLineY - d * 2.0f
         val tickBottom = tickLineY + d * 1.5f
         val s9X = barLeft + barWidth * (120f / 255f)
@@ -252,8 +254,8 @@ class MeterBarView @JvmOverloads constructor(
         // 左侧 S 标签
         labelPaint.color = textColor
         labelPaint.textAlign = Paint.Align.LEFT
-        val barTop = tickBottom + d * 2.5f
-        val barBottom = (h - d * 2.5f).coerceAtLeast(barTop + d * 8f)
+        val barTop = tickBottom + d * (if (tightRx) 1.6f else 2.5f)
+        val barBottom = (h - d * (if (tightRx) 1.2f else 2.5f)).coerceAtLeast(barTop + d * 8f)
         canvas.drawText("S", 0f, (barTop + barBottom) * 0.5f + d * 4.5f, labelPaint)
 
         // 高密度极细竖条刻度（56 根）

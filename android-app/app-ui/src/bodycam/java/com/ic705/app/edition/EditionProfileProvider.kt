@@ -156,9 +156,19 @@ internal object BodycamEditionProfile : AppEditionProfile {
         )
         override val defaultLowPerformanceMode: Boolean = true
         override val defaultScopeFps: Int = 10
+        override val twoRowSideBySideQuickModules: Boolean = false
+        override val compactCenteredMenuGrid: Boolean = false
 
         override fun applyWindowInsets(activity: Activity, rootView: View) {
             // DSJ-HECH1A1（640x960 / Android 7.1.2）使用实体/传统导航，无需额外全面屏手势安全边距
+        }
+
+        override fun applyDialogWindowInsets(
+            dialog: android.app.Dialog,
+            rootView: View,
+            isLightTheme: Boolean
+        ) {
+            // DSJ-HECH1A1 保持原样全屏弹窗，不注入额外手势安全边距
         }
     }
 

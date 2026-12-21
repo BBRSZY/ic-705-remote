@@ -116,4 +116,33 @@ object IcomMenuCatalog {
             emptySlots = emptySlots
         )
     }
+
+    /** 多于 1 页时才显示右上角页码角标与底栏页码圆点；单页（如 generic 3×3）自动隐藏。 */
+    fun shouldShowPageIndicators(totalPages: Int): Boolean = totalPages > 1
+
+    /**
+     * 计算紧凑方正 MENU 网格的每行高度（单位 px）：
+     * - 基于单列宽 × [aspectRatio]（默认 1.08，略高于正方形以容纳图标+中英文标签）；
+     * - 同时受限于容器可用总高度均分上限，确保小屏或分屏下绝不溢出裁切。
+     */
+    fun computeCompactRowHeightPx(
+        availableWidthPx: Int,
+        availableHeightPx: Int,
+        columns: Int,
+        rows: Int,
+        gapPx: Int,
+        aspectRatio: Float = 1.08f
+    ): Int {
+        val safeCols = columns.coerceAtLeast(1)
+        val safeRows = rows.coerceAtLeast(1)
+        val safeGap = gapPx.coerceAtLeast(0)
+        val safeWidth = availableWidthPx.coerceAtLeast(1)
+        val tileWidth = ((safeWidth - (safeCols - 1) * safeGap) / safeCols).coerceAtLeast(1)
+        val desiredRowHeight = (tileWidth * aspectRatio).toInt().coerceAtLeast(1)
+        if (availableHeightPx <= 0) {
+            return desiredRowHeight
+        }
+        val maxRowHeight = ((availableHeightPx - (safeRows - 1) * safeGap) / safeRows).coerceAtLeast(1)
+        return desiredRowHeight.coerceAtMost(maxRowHeight)
+    }
 }

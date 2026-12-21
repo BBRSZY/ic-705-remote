@@ -630,6 +630,7 @@
                     android:paddingBottom="4dp">
 
                     <LinearLayout
+                        android:id="@+id/scopeControlsColumn"
                         android:layout_width="0dp"
                         android:layout_height="@dimen/ic705_scope_height"
                         android:layout_weight="2"
@@ -1031,26 +1032,42 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 7. 主界面 4 个独立快捷模块（可在功能设置页分别显隐） -->
-            <com.ic705.app.ui.quick.QuickScanCardView
-                android:id="@+id/quickScanCard"
+            <!-- 7. 主界面 4 个独立快捷模块（按功能语义分两组：bodycam 维持 SCAN→PEAK→REC→T1–T6 纵向原序；generic 两行 38%:62% 并列） -->
+            <LinearLayout
+                android:id="@+id/quickFreqSearchRow"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="vertical">
 
-            <com.ic705.app.ui.quick.QuickPeakCardView
-                android:id="@+id/quickPeakCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                <com.ic705.app.ui.quick.QuickScanCardView
+                    android:id="@+id/quickScanCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
 
-            <com.ic705.app.ui.quick.QuickReplayCardView
-                android:id="@+id/quickReplayCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                <com.ic705.app.ui.quick.QuickPeakCardView
+                    android:id="@+id/quickPeakCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
 
-            <com.ic705.app.ui.quick.QuickVoiceSlotsCardView
-                android:id="@+id/quickVoiceSlotsCard"
+            <LinearLayout
+                android:id="@+id/quickAudioVoiceRow"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="vertical">
+
+                <com.ic705.app.ui.quick.QuickReplayCardView
+                    android:id="@+id/quickReplayCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <com.ic705.app.ui.quick.QuickVoiceSlotsCardView
+                    android:id="@+id/quickVoiceSlotsCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 

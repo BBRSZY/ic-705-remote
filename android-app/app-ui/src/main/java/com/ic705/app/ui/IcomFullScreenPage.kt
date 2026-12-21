@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.ic705.app.R
 import com.ic705.app.RadioSessionCoordinator
 import com.ic705.app.ThemeHelper
+import com.ic705.app.edition.EditionProfileProvider
 import com.ic705.hardware.PttKeyEvent
 import com.ic705.hardware.PttKeyPath
 
@@ -49,6 +50,8 @@ object IcomFullScreenPage {
             R.style.Theme_Ic705_FullScreenDialog
         }
 
+        val layoutPolicy = EditionProfileProvider.create().layoutPolicy
+        var rootContainer: View? = null
         val dialog = object : Dialog(activity, themeRes) {
             override fun onStart() {
                 super.onStart()
@@ -63,6 +66,9 @@ object IcomFullScreenPage {
                     )
                     setWindowAnimations(0)
                     clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                }
+                rootContainer?.let { root ->
+                    layoutPolicy.applyDialogWindowInsets(this, root, isLightTheme)
                 }
             }
 
@@ -233,6 +239,7 @@ object IcomFullScreenPage {
             )
         )
 
+        rootContainer = root
         dialog.setContentView(
             root,
             ViewGroup.LayoutParams(

@@ -23,6 +23,8 @@ class EditionProfileTest {
         assertEquals("bodycam", profile.editionId)
         assertEquals(2, profile.menuGridColumns)
         assertEquals(3, profile.menuGridRows)
+        assertFalse(profile.layoutPolicy.twoRowSideBySideQuickModules)
+        assertFalse(profile.layoutPolicy.compactCenteredMenuGrid)
         assertTrue(profile.layoutPolicy.defaultLowPerformanceMode)
         assertEquals(10, profile.layoutPolicy.defaultScopeFps)
         assertEquals(HardwareKeyPolicy.BODYCAM_DSJ_HECH1A1, profile.pttKeyPolicy.hardwareKeyPolicy)

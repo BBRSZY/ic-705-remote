@@ -37,6 +37,9 @@
     <string name="icom_set_title">连接设置</string>
     <string name="icom_set_subpage_wifi_title">Wi-Fi 参数</string>
     <string name="icom_set_subpage_bt_title">蓝牙与 HFP</string>
+    <string name="icom_set_subpage_bt_spp_title">蓝牙 SPP 连接</string>
+    <string name="icom_set_row_bt_hfp">蓝牙与 HFP 语音</string>
+    <string name="icom_set_row_bt_spp">蓝牙 SPP 连接</string>
     <string name="icom_set_subpage_display_feedback_title">显示 · 反馈 · 省电</string>
     <string name="icom_set_subpage_display_general_title">显示与常规设置</string>
     <string name="icom_set_row_display_feedback">显示 · 反馈 · 省电</string>

@@ -1,6 +1,7 @@
 package com.ic705.app.edition
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
@@ -21,9 +22,27 @@ interface EditionLayoutPolicy {
     val defaultScopeFps: Int
 
     /**
+     * 主界面 4 组快捷模块是否按功能语义两行并列（频率搜索行 SCAN+PEAK / 音频语音行 REC+T1-T6，38%:62%）：
+     * - bodycam 保持 false（两容器均为 VERTICAL，维持 SCAN → PEAK → REC → T1–T6 原序）；
+     * - generic 设为 true（两容器均为 HORIZONTAL，中缝上下笔直对齐）。
+     */
+    val twoRowSideBySideQuickModules: Boolean
+        get() = false
+
+    /** MENU 网格是否按紧凑方正比例约束行高并垂直居中（bodycam 保持 false；generic 20:9 3×3 设为 true）。 */
+    val compactCenteredMenuGrid: Boolean
+        get() = false
+
+    /**
      * 为全面屏/挖孔屏/底部手势条注入安全边距（7A 默认空实现，7C 在 generic 风味中独立落地）。
      */
     fun applyWindowInsets(activity: Activity, rootView: View)
+
+    /**
+     * 为全屏弹窗（4 个 IcomFullScreenPage 页面）注入全面屏/挖孔屏/底部手势条安全边距。
+     * bodycam 保持默认空实现零影响；generic 委托 GenericWindowInsetsHelper.applyDialog 落地。
+     */
+    fun applyDialogWindowInsets(dialog: Dialog, rootView: View, isLightTheme: Boolean) {}
 }
 
 /**

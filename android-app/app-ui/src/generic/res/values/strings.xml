@@ -13,4 +13,7 @@
     <string name="generic_audio_route_speaker">外放</string>
     <string name="generic_audio_route_earpiece">听筒</string>
     <string name="generic_quick_hint">提示：已启用全面屏安全边距；蓝牙外接 PTT 可在上方 1~3 号槽位点“录键”并选择 PTT 动作。</string>
+    <!-- generic 38% 左列紧凑顶栏计数格式（SCAN · 0CH / REC · 0段） -->
+    <string name="quick_scan_fav_count_fmt">· %1$dCH</string>
+    <string name="quick_replay_saved_fmt">· %1$d段</string>
 </resources>

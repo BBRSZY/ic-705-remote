@@ -11,8 +11,10 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -68,6 +70,8 @@ class MainActivity : AppCompatActivity() {
     private var isActivityVisible = false
     private var perfMonitorDesired = false
     private var lastStickyFreqBar: Boolean? = null
+    private var lastFreqSearchRowLayoutKey: Int = -1
+    private var lastAudioVoiceRowLayoutKey: Int = -1
     private var expPerfMonitor: ExpPerfMonitor? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         ThemeHelper.applyViewTree(binding.root, isLightTheme)
         binding.rxMeterView.setLightTheme(isLightTheme)
         binding.txMeterView.setLightTheme(isLightTheme)
+        applyScopeControlsWeight()
         editionProfile.layoutPolicy.applyWindowInsets(this, binding.root)
 
         RadioSessionHost.ensureInitialized(this)
@@ -651,6 +656,22 @@ class MainActivity : AppCompatActivity() {
             if (s.showMainStatusBar || expPerfVisible) View.VISIBLE else View.GONE
         )
 
+        lastFreqSearchRowLayoutKey = syncPairedQuickRow(
+            container = binding.quickFreqSearchRow,
+            leftCard = binding.quickScanCard,
+            rightCard = binding.quickPeakCard,
+            showLeft = s.showQuickScan,
+            showRight = s.showQuickPeak,
+            lastKey = lastFreqSearchRowLayoutKey
+        )
+        lastAudioVoiceRowLayoutKey = syncPairedQuickRow(
+            container = binding.quickAudioVoiceRow,
+            leftCard = binding.quickReplayCard,
+            rightCard = binding.quickVoiceSlotsCard,
+            showLeft = s.showQuickReplay,
+            showRight = s.showQuickVoiceSlots,
+            lastKey = lastAudioVoiceRowLayoutKey
+        )
         ThemeHelper.applyVisibilityIfChanged(binding.quickScanCard, if (s.showQuickScan) View.VISIBLE else View.GONE)
         if (s.showQuickScan) {
             val df = s.deltaFScanState
@@ -938,6 +959,96 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 同步单行成对快捷模块容器：
+     * - bodycam（twoRowSideBySideQuickModules = false）：保持 VERTICAL 纵向堆叠；
+     * - generic（twoRowSideBySideQuickModules = true）：HORIZONTAL 左右 38%:62%（1.0 : 1.65）并列，
+     *   中间留 6dp 缝隙使两行中缝上下笔直对齐；任一模块隐藏时同行另一模块自动铺满整行。
+     */
+    private fun syncPairedQuickRow(
+        container: LinearLayout,
+        leftCard: View,
+        rightCard: View,
+        showLeft: Boolean,
+        showRight: Boolean,
+        lastKey: Int
+    ): Int {
+        val anyVisible = showLeft || showRight
+        ThemeHelper.applyVisibilityIfChanged(container, if (anyVisible) View.VISIBLE else View.GONE)
+        ThemeHelper.applyBackgroundResourceIfChanged(
+            container,
+            if (isLightTheme) R.color.ic705_light_display_bg else R.color.ic705_display_black
+        )
+        if (!anyVisible) return lastKey
+
+        val sideBySide = editionProfile.layoutPolicy.twoRowSideBySideQuickModules
+        val layoutKey = (if (sideBySide) 4 else 0) or (if (showLeft) 2 else 0) or (if (showRight) 1 else 0)
+        if (lastKey == layoutKey) return lastKey
+
+        val hPad = resources.getDimensionPixelSize(R.dimen.ic705_main_card_padding)
+        val vPad = resources.getDimensionPixelSize(R.dimen.ic705_row_gap)
+        if (!sideBySide) {
+            container.orientation = LinearLayout.VERTICAL
+            leftCard.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            leftCard.setPadding(hPad, vPad, hPad, vPad)
+            rightCard.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            rightCard.setPadding(hPad, vPad, hPad, vPad)
+            return layoutKey
+        }
+
+        container.orientation = LinearLayout.HORIZONTAL
+        val bothVisible = showLeft && showRight
+        val midGapPx = (6f * resources.displayMetrics.density).roundToInt()
+
+        leftCard.layoutParams = LinearLayout.LayoutParams(
+            0,
+            if (bothVisible) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
+            if (bothVisible) QUICK_ROW_LEFT_WEIGHT else 1f
+        ).apply {
+            marginEnd = if (bothVisible) midGapPx else 0
+        }
+        leftCard.setPadding(
+            hPad,
+            vPad,
+            if (bothVisible) 0 else hPad,
+            vPad
+        )
+
+        rightCard.layoutParams = LinearLayout.LayoutParams(
+            0,
+            if (bothVisible) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
+            if (bothVisible) QUICK_ROW_RIGHT_WEIGHT else 1f
+        ).apply {
+            marginEnd = 0
+        }
+        rightCard.setPadding(
+            if (bothVisible) 0 else hPad,
+            vPad,
+            hPad,
+            vPad
+        )
+        return layoutKey
+    }
+
+    private fun applyScopeControlsWeight() {
+        val lp = binding.scopeControlsColumn.layoutParams as? LinearLayout.LayoutParams ?: return
+        val out = android.util.TypedValue()
+        val weight = runCatching {
+            resources.getValue(R.dimen.ic705_scope_controls_weight, out, true)
+            out.float
+        }.getOrDefault(2.0f).coerceIn(0.8f, 3.0f)
+        if (lp.weight != weight) {
+            lp.weight = weight
+            binding.scopeControlsColumn.layoutParams = lp
+        }
+    }
+
     private fun styleToggle(button: Button, active: Boolean) {
         ThemeHelper.styleToggleButton(button, active, isLightTheme)
     }
@@ -1075,5 +1186,7 @@ class MainActivity : AppCompatActivity() {
 
     private companion object {
         const val REQUEST_PERMISSIONS = 1001
+        const val QUICK_ROW_LEFT_WEIGHT = 1.0f
+        const val QUICK_ROW_RIGHT_WEIGHT = 1.65f
     }
 }

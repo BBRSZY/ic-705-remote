@@ -15,6 +15,12 @@
             android:hardwareAccelerated="true"
             android:screenOrientation="portrait"
             tools:node="merge" />
+
+        <activity
+            android:name=".FeatureSettingsActivity"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="portrait"
+            tools:node="merge" />
     </application>
 
 </manifest>
