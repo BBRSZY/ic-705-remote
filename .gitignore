@@ -24,6 +24,7 @@ android-app/local.properties
 
 # Build artifacts, archives & manuals
 *.apk
+!releases/*.apk
 *.aab
 *.ap_
 *.dex

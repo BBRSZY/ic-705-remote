@@ -2,6 +2,11 @@
 
 面向 **Icom IC-705** 便携短波/UV 电台的 Android 远程控制与双向语音客户端，原生支持 **Wi-Fi UDP（Icom RS-BA1 协议）** 与 **蓝牙 SPP（CI-V 控制）**，采用纯 Kotlin + 原生 XML 视图构建，兼容低至 Android 7.1.2（API 25）的户外执法仪/便携终端与现代通用 Android 手机。
 
+## 直接下载安装（v0.3.0）
+
+- **通用 Android 手机版**：[IC705_remote-generic.apk](releases/IC705_remote-generic.apk)（`com.ic705.app.generic` · `0.3.0-generic` · Android 7.1+ / API 25–34）
+- **执法记录仪专用版（DSJ-HECH1A1）**：[IC705_remote-bodycam.apk](releases/IC705_remote-bodycam.apk)（`com.ic705.app.bodycam` · `0.3.0-bodycam` · Android 7.1+ / API 25–34）
+
 ---
 
 ## 核心特性
