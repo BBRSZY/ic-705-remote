@@ -32,6 +32,7 @@ import com.ic705.app.ui.quick.QuickVoiceSlotItem
 import com.ic705.app.ui.quick.QuickVoiceSlotsUiState
 import com.ic705.audio.AndroidAudioRecordSource
 import com.ic705.audio.ReplayState
+import com.ic705.hardware.BatteryOptimizationHelper
 import com.ic705.hardware.PttKeyEvent
 import com.ic705.hardware.PttKeyPath
 import com.ic705.protocol.civ.CivCommands
@@ -107,6 +108,25 @@ class MainActivity : AppCompatActivity() {
 
         setupListeners()
         observeCoordinator()
+        scheduleFirstLaunchBatteryWhitelistPrompt()
+    }
+
+    private fun scheduleFirstLaunchBatteryWhitelistPrompt() {
+        window.decorView.post {
+            if (isFinishing || isDestroyed) return@post
+            val store = AppSettingsStore.fromContext(this)
+            val alreadyIgnored = try {
+                BatteryOptimizationHelper.isIgnoringBatteryOptimizations(this)
+            } catch (_: Throwable) {
+                false
+            }
+            if (!store.consumeFirstLaunchBatteryWhitelistPrompt(alreadyIgnored)) return@post
+            try {
+                startActivity(BatteryOptimizationHelper.buildRequestIntent(this))
+            } catch (_: Throwable) {
+                // 无对应系统设置页或精简 ROM 拦截时静默降级，避免影响首次启动
+            }
+        }
     }
 
     override fun onStart() {

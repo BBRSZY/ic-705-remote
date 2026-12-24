@@ -300,29 +300,56 @@ class AppSettingsStoreTest {
         val backing = InMemoryStorage()
         val store1 = AppSettingsStore(backing)
 
-        // 默认 4 项全显，顶部状态栏默认开启
+        // 默认 4 项全显，顶部状态栏与频率吸顶固定新装默认关闭
         val defaults = store1.loadControlLevelPrefs()
         assertEquals(4, defaults.count)
         assertEquals(ControlLevelItem.entries, defaults.selectedItems)
-        assertTrue(store1.loadShowMainStatusBar())
+        assertFalse(store1.loadShowMainStatusBar())
+        assertFalse(store1.loadStickyFreqBar())
 
-        // 选择 2 项（SQL, PWR）并关闭顶部状态栏
+        // 选择 2 项（SQL, PWR）并显式开启顶部状态栏与吸顶固定（验证已有用户持久化值不受新装默认影响）
         store1.saveControlLevelPrefs(
             ControlLevelPrefs(count = 2, selectedItems = listOf(ControlLevelItem.SQL, ControlLevelItem.PWR))
         )
-        store1.saveShowMainStatusBar(false)
+        store1.saveShowMainStatusBar(true)
+        store1.saveStickyFreqBar(true)
 
         val store2 = AppSettingsStore(backing)
         val restored = store2.loadControlLevelPrefs()
         assertEquals(2, restored.count)
         assertEquals(listOf(ControlLevelItem.SQL, ControlLevelItem.PWR), restored.selectedItems)
-        assertFalse(store2.loadShowMainStatusBar())
+        assertTrue(store2.loadShowMainStatusBar())
+        assertTrue(store2.loadStickyFreqBar())
+
+        store2.saveShowMainStatusBar(false)
+        store2.saveStickyFreqBar(false)
+        assertFalse(AppSettingsStore(backing).loadShowMainStatusBar())
+        assertFalse(AppSettingsStore(backing).loadStickyFreqBar())
 
         // 越界数量（0 或 9）自动钳位 1..4 并兜底补齐至少 1 项
         store2.saveControlLevelPrefs(ControlLevelPrefs(count = 0, selectedItems = emptyList()))
         val clampedMin = AppSettingsStore(backing).loadControlLevelPrefs()
         assertEquals(1, clampedMin.count)
         assertEquals(listOf(ControlLevelItem.AF), clampedMin.selectedItems)
+    }
+
+    @Test
+    fun firstLaunchBatteryWhitelistPromptTriggersOnceAndSkipsWhenAlreadyIgnored() {
+        // 1. 新装且尚未加入白名单：首次触发并立即置位，后续启动不再重复触发
+        val freshBacking = InMemoryStorage()
+        val freshStore = AppSettingsStore(freshBacking)
+        assertFalse(freshStore.isBatteryWhitelistPromptedOnFirstLaunch())
+        assertTrue(freshStore.consumeFirstLaunchBatteryWhitelistPrompt(isAlreadyIgnored = false))
+        assertTrue(freshStore.isBatteryWhitelistPromptedOnFirstLaunch())
+        assertFalse(AppSettingsStore(freshBacking).consumeFirstLaunchBatteryWhitelistPrompt(isAlreadyIgnored = false))
+
+        // 2. 新装且已在白名单内：跳过不弹窗并同样置位，后续启动不再触发
+        val ignoredBacking = InMemoryStorage()
+        val ignoredStore = AppSettingsStore(ignoredBacking)
+        assertFalse(ignoredStore.isBatteryWhitelistPromptedOnFirstLaunch())
+        assertFalse(ignoredStore.consumeFirstLaunchBatteryWhitelistPrompt(isAlreadyIgnored = true))
+        assertTrue(ignoredStore.isBatteryWhitelistPromptedOnFirstLaunch())
+        assertFalse(AppSettingsStore(ignoredBacking).consumeFirstLaunchBatteryWhitelistPrompt(isAlreadyIgnored = false))
     }
 
     @Test

@@ -537,7 +537,7 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
     }
 
     fun loadShowMainStatusBar(): Boolean =
-        storage.getBoolean(KEY_SHOW_MAIN_STATUS_BAR, true)
+        storage.getBoolean(KEY_SHOW_MAIN_STATUS_BAR, false)
 
     fun saveShowMainStatusBar(enabled: Boolean) {
         storage.putBoolean(KEY_SHOW_MAIN_STATUS_BAR, enabled)
@@ -551,10 +551,29 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
     }
 
     fun loadStickyFreqBar(): Boolean =
-        storage.getBoolean(KEY_STICKY_FREQ_BAR, true)
+        storage.getBoolean(KEY_STICKY_FREQ_BAR, false)
 
     fun saveStickyFreqBar(enabled: Boolean) {
         storage.putBoolean(KEY_STICKY_FREQ_BAR, enabled)
+    }
+
+    fun isBatteryWhitelistPromptedOnFirstLaunch(): Boolean =
+        storage.getBoolean(KEY_BATTERY_WHITELIST_PROMPTED_ON_FIRST_LAUNCH, false)
+
+    fun markBatteryWhitelistPromptedOnFirstLaunch() {
+        storage.putBoolean(KEY_BATTERY_WHITELIST_PROMPTED_ON_FIRST_LAUNCH, true)
+    }
+
+    /**
+     * 首次安装启动时原子判定并置位：
+     * - 已触发过则返回 false；
+     * - 未触发过则立即持久化置为 true（确保后续启动绝不重复弹窗），
+     *   若已在省电白名单内则直接跳过返回 false，否则返回 true。
+     */
+    fun consumeFirstLaunchBatteryWhitelistPrompt(isAlreadyIgnored: Boolean): Boolean {
+        if (isBatteryWhitelistPromptedOnFirstLaunch()) return false
+        markBatteryWhitelistPromptedOnFirstLaunch()
+        return !isAlreadyIgnored
     }
 
     fun loadAutoReconnectEnabled(): Boolean =
@@ -870,6 +889,7 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         private const val KEY_SHOW_MAIN_STATUS_BAR = "show_main_status_bar"
         private const val KEY_SHOW_EXP_PERF_MONITOR = "show_exp_perf_monitor"
         private const val KEY_STICKY_FREQ_BAR = "sticky_freq_bar"
+        private const val KEY_BATTERY_WHITELIST_PROMPTED_ON_FIRST_LAUNCH = "battery_whitelist_prompted_on_first_launch"
         private const val KEY_AUTO_RECONNECT_ENABLED = "auto_reconnect_enabled"
         private const val KEY_CTRL_PRE = "ctrl_vis_pre"
         private const val KEY_CTRL_NB = "ctrl_vis_nb"
