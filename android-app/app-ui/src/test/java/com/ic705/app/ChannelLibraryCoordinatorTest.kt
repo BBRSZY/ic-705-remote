@@ -901,4 +901,155 @@ class ChannelLibraryCoordinatorTest {
         coordinator.toggleAppChannelPrimaryDisplay()
         assertEquals(AppChannelPrimaryDisplay.FREQUENCY, coordinator.uiState.value.appChannelPrimaryDisplay)
     }
+
+    @Test
+    fun `setDuplexMode SIMPLEX sends 0x0F 0x10 regardless of previous DUP or zero offset`() = runTest {
+        val transport = FakeCivTransport()
+        val coordinator = RadioSessionCoordinator(scope = backgroundScope, audioEngine = null)
+        coordinator.connect(
+            transport,
+            TransportConfig.Bluetooth(address = "00:11:22:33:44:55", name = "IC-705")
+        )
+        runCurrent()
+
+        for (initialDup in listOf(DuplexMode.DUP_MINUS, DuplexMode.DUP_PLUS)) {
+            coordinator.setDuplexMode(initialDup)
+            coordinator.setOffsetFrequency(0L)
+            runCurrent()
+            assertEquals(initialDup, coordinator.uiState.value.duplexMode)
+            assertEquals(0L, coordinator.uiState.value.offsetHz)
+
+            transport.sent.clear()
+            coordinator.setDuplexMode(DuplexMode.SIMPLEX)
+            runCurrent()
+
+            assertEquals(DuplexMode.SIMPLEX, coordinator.uiState.value.duplexMode)
+            assertEquals(1, transport.sent.size)
+            val sent = transport.sent.single()
+            assertEquals(0x0F, sent.command)
+            assertEquals(0x10, sent.data.single().toInt() and 0xFF)
+        }
+    }
+
+    @Test
+    fun `exiting app channel mode to VFO preserves frequency and clears duplex and all tones`() = runTest {
+        val transport = FakeCivTransport()
+        val coordinator = RadioSessionCoordinator(scope = backgroundScope, audioEngine = null)
+        coordinator.connect(
+            transport,
+            TransportConfig.Bluetooth(address = "00:11:22:33:44:55", name = "IC-705")
+        )
+        runCurrent()
+
+        val repeater = FavoriteChannel(
+            id = "rpt-exit",
+            name = "白云中继",
+            frequencyHz = 439_350_000L,
+            mode = Mode.FM,
+            duplex = DuplexMode.DUP_MINUS,
+            repeaterOffsetHz = 5_000_000L,
+            toneMode = ToneMode.TSQL,
+            toneTenthsHz = 885
+        )
+        coordinator.upsertAppChannel(repeater)
+        coordinator.tuneToAppChannel(repeater)
+        advanceTimeBy(300L)
+        runCurrent()
+
+        assertTrue(coordinator.uiState.value.isAppChannelMode)
+        assertEquals(DuplexMode.DUP_MINUS, coordinator.uiState.value.duplexMode)
+        assertEquals(ToneMode.TSQL, coordinator.uiState.value.toneMode)
+
+        transport.sent.clear()
+        assertEquals(AppChannelToggleResult.EXITED, coordinator.toggleAppChannelMode())
+        advanceTimeBy(200L)
+        runCurrent()
+
+        assertFalse(coordinator.uiState.value.isAppChannelMode)
+        assertFalse(coordinator.uiState.value.memoryMode)
+        assertEquals(439_350_000L, coordinator.uiState.value.frequencyHz)
+        assertEquals(DuplexMode.SIMPLEX, coordinator.uiState.value.duplexMode)
+        assertEquals(ToneMode.OFF, coordinator.uiState.value.toneMode)
+
+        // 严禁改写频率(0x05)或写入机内 MEMO(0x1A)
+        assertFalse(transport.sent.any { it.command == 0x05 || it.command == 0x1A })
+        // 过滤连接初期并发下发的只读查询帧（data 为空），严格核验 4 条退出清理写指令字节与顺序
+        val writeFrames = transport.sent.filter { it.data.isNotEmpty() }
+        assertEquals(
+            listOf(
+                listOf(0x0F, 0x10),
+                listOf(0x16, 0x42, 0x00),
+                listOf(0x16, 0x43, 0x00),
+                listOf(0x16, 0x4B, 0x00)
+            ),
+            writeFrames.map { f ->
+                buildList {
+                    add(f.command)
+                    f.subCommand?.let { add(it) }
+                    f.data.forEach { add(it.toInt() and 0xFF) }
+                }
+            }
+        )
+    }
+
+    @Test
+    fun `switching from repeater channel to simplex channel sends 0x0F 0x10 and clears all tones`() = runTest {
+        val transport = FakeCivTransport()
+        val coordinator = RadioSessionCoordinator(scope = backgroundScope, audioEngine = null)
+        coordinator.connect(
+            transport,
+            TransportConfig.Bluetooth(address = "00:11:22:33:44:55", name = "IC-705")
+        )
+        runCurrent()
+
+        val repeater = FavoriteChannel(
+            id = "rpt-1",
+            name = "中继台",
+            frequencyHz = 439_460_000L,
+            mode = Mode.FM,
+            duplex = DuplexMode.DUP_PLUS,
+            repeaterOffsetHz = 5_000_000L,
+            toneMode = ToneMode.DTCS,
+            dtcsCode = 23,
+            dtcsPolarity = DtcsPolarity.NORMAL_NORMAL
+        )
+        val simplex = FavoriteChannel(
+            id = "smp-1",
+            name = "直频台",
+            frequencyHz = 438_500_000L,
+            mode = Mode.FM,
+            duplex = DuplexMode.SIMPLEX,
+            toneMode = ToneMode.OFF
+        )
+        coordinator.upsertAppChannel(repeater)
+        coordinator.upsertAppChannel(simplex)
+
+        coordinator.tuneToAppChannel(repeater)
+        advanceTimeBy(300L)
+        runCurrent()
+        assertEquals(DuplexMode.DUP_PLUS, coordinator.uiState.value.duplexMode)
+        assertEquals(ToneMode.DTCS, coordinator.uiState.value.toneMode)
+
+        // 差量切台路径同样应发送 0x0F 0x10 与三项亚音关闭指令
+        val deltaCmds = coordinator.buildFavoriteTuneCommands(coordinator.uiState.value, simplex, to = 0xA4)
+        assertTrue(deltaCmds.any { it.command == 0x0F && (it.data.singleOrNull()?.toInt()?.and(0xFF)) == 0x10 })
+        assertTrue(deltaCmds.any { it.command == 0x16 && it.subCommand == 0x42 && (it.data.singleOrNull()?.toInt() ?: -1) == 0 })
+        assertTrue(deltaCmds.any { it.command == 0x16 && it.subCommand == 0x43 && (it.data.singleOrNull()?.toInt() ?: -1) == 0 })
+        assertTrue(deltaCmds.any { it.command == 0x16 && it.subCommand == 0x4B && (it.data.singleOrNull()?.toInt() ?: -1) == 0 })
+
+        // 全量切台路径实发验证
+        transport.sent.clear()
+        coordinator.tuneToAppChannel(simplex)
+        advanceTimeBy(300L)
+        runCurrent()
+
+        assertEquals(DuplexMode.SIMPLEX, coordinator.uiState.value.duplexMode)
+        assertEquals(ToneMode.OFF, coordinator.uiState.value.toneMode)
+        assertEquals(438_500_000L, coordinator.uiState.value.frequencyHz)
+        assertFalse(transport.sent.any { it.command == 0x1A })
+        assertTrue(transport.sent.any { it.command == 0x0F && (it.data.singleOrNull()?.toInt()?.and(0xFF)) == 0x10 })
+        assertTrue(transport.sent.any { it.command == 0x16 && it.subCommand == 0x42 && (it.data.singleOrNull()?.toInt() ?: -1) == 0 })
+        assertTrue(transport.sent.any { it.command == 0x16 && it.subCommand == 0x43 && (it.data.singleOrNull()?.toInt() ?: -1) == 0 })
+        assertTrue(transport.sent.any { it.command == 0x16 && it.subCommand == 0x4B && (it.data.singleOrNull()?.toInt() ?: -1) == 0 })
+    }
 }

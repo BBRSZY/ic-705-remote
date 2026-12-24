@@ -100,6 +100,23 @@ enum class AppChannelPrimaryDisplay(val id: String, val label: String) {
             CHANNEL_NAME -> channelName to "$groupName · $formattedFreq$extraTag"
             FREQUENCY -> formattedFreq to "$groupName · $channelName$extraTag"
         }
+
+        /**
+         * 纯 JVM 格式化 App 信道主屏大字与可选副显示栏横幅。
+         * 当 [showSubline] 为 false（如 bodycam 单项显示）时，副显示栏文案返回 null，
+         * 主屏大字仍按 [mode] 在信道名与接收频率间切换。
+         */
+        fun formatMainDisplay(
+            groupName: String,
+            channelName: String,
+            formattedFreq: String,
+            extraTag: String,
+            mode: AppChannelPrimaryDisplay,
+            showSubline: Boolean = true
+        ): Pair<String, String?> {
+            val (primary, banner) = formatDisplay(groupName, channelName, formattedFreq, extraTag, mode)
+            return primary to if (showSubline) banner else null
+        }
     }
 }
 

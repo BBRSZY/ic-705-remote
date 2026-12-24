@@ -2627,6 +2627,8 @@ class RadioSessionCoordinator(
     // ---------------- 阶段 8A 城市 U/V 中继与只读存储信道 ----------------
 
     fun setDuplexMode(duplex: DuplexMode) {
+        repeaterApplyJob?.cancel()
+        repeaterApplyJob = null
         _uiState.value = _uiState.value.copy(duplexMode = duplex)
         sendCiv(CivCommands.setDuplexMode(duplex, to = targetCivAddress))
     }
@@ -2701,7 +2703,21 @@ class RadioSessionCoordinator(
 
     fun setMemoryMode(enabled: Boolean) {
         val cur = _uiState.value
-        _uiState.value = cur.copy(memoryMode = enabled, activeAppChannelId = null)
+        val exitingAppChannelToVfo = !enabled && cur.isAppChannelMode
+        if (exitingAppChannelToVfo) {
+            appChannelTuneJob?.cancel()
+            appChannelTuneJob = null
+            repeaterApplyJob?.cancel()
+            repeaterApplyJob = null
+            _uiState.value = cur.copy(
+                memoryMode = false,
+                activeAppChannelId = null,
+                duplexMode = DuplexMode.SIMPLEX,
+                toneMode = ToneMode.OFF
+            )
+        } else {
+            _uiState.value = cur.copy(memoryMode = enabled, activeAppChannelId = null)
+        }
         val to = targetCivAddress
         if (enabled) {
             memoryScanJob?.cancel()
@@ -2715,6 +2731,20 @@ class RadioSessionCoordinator(
                 active.send(CivCommands.selectMemoryChannel(cur.memoryChannel, to = to))
                 delay(40L)
                 active.send(CivCommands.readMemoryChannel(cur.memoryGroup, cur.memoryChannel, to = to))
+            }
+        } else if (exitingAppChannelToVfo) {
+            val cleanupCmds = buildExitAppChannelCleanupCommands(to = to)
+            appChannelTuneJob = scope.launch {
+                val active = transport ?: return@launch
+                if (active.state.value != LinkState.READY) return@launch
+                active.send(CivCommands.setVfoModeSelected(to = to))
+                delay(40L)
+                for ((idx, cmd) in cleanupCmds.withIndex()) {
+                    active.send(cmd)
+                    if (idx < cleanupCmds.lastIndex) {
+                        delay(15L)
+                    }
+                }
             }
         } else {
             sendCiv(CivCommands.setVfoModeSelected(to = to))
@@ -3458,10 +3488,34 @@ class RadioSessionCoordinator(
             if (scannerEngine.state.value.status != ScannerStatus.IDLE ||
                 s.scannerState.status != ScannerStatus.IDLE
             ) {
+                suppressNextUserStopRepeaterApply = true
                 stopChannelLibraryScan()
             }
-            _uiState.value = _uiState.value.copy(activeAppChannelId = null, memoryMode = false)
-            emitLog("[信道库] 已切回普通 VFO 模式")
+            appChannelTuneJob?.cancel()
+            appChannelTuneJob = null
+            repeaterApplyJob?.cancel()
+            repeaterApplyJob = null
+            val to = targetCivAddress
+            _uiState.value = _uiState.value.copy(
+                activeAppChannelId = null,
+                memoryMode = false,
+                duplexMode = DuplexMode.SIMPLEX,
+                toneMode = ToneMode.OFF
+            )
+            if (s.linkState == LinkState.READY) {
+                val cleanupCmds = buildExitAppChannelCleanupCommands(to = to)
+                appChannelTuneJob = scope.launch {
+                    val active = transport ?: return@launch
+                    if (active.state.value != LinkState.READY) return@launch
+                    for ((idx, cmd) in cleanupCmds.withIndex()) {
+                        active.send(cmd)
+                        if (idx < cleanupCmds.lastIndex) {
+                            delay(15L)
+                        }
+                    }
+                }
+            }
+            emitLog("[信道库] 已切回普通 VFO 模式（已清除频差与亚音）")
             return AppChannelToggleResult.EXITED
         }
         val lib = s.channelLibrary
@@ -3987,6 +4041,22 @@ class RadioSessionCoordinator(
             }
         }
     }
+
+    /**
+     * 退出 App 内置信道模式回到普通 VFO 时的清理指令（保留当前接收频率，绝不写入机内 MEMO）：
+     * - 0x0F 0x10：Cancel DUP（直频）
+     * - 0x16 0x42 0x00：关闭 TONE
+     * - 0x16 0x43 0x00：关闭 TSQL
+     * - 0x16 0x4B 0x00：关闭 DTCS
+     */
+    internal fun buildExitAppChannelCleanupCommands(
+        to: Int = targetCivAddress
+    ): List<CivFrame> = listOf(
+        CivCommands.setDuplexMode(DuplexMode.SIMPLEX, to = to),
+        CivCommands.setFunction(CivCommands.FUNC_TONE, 0, to = to),
+        CivCommands.setFunction(CivCommands.FUNC_TSQL, 0, to = to),
+        CivCommands.setFunction(CivCommands.FUNC_DTCS, 0, to = to)
+    )
 
     internal fun buildAppChannelFullTuneCommands(
         target: FavoriteChannel,

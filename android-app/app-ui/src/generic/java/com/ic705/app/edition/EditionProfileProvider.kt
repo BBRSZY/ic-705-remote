@@ -25,6 +25,7 @@ object EditionProfileProvider {
 internal object GenericEditionProfile : AppEditionProfile {
     override val editionId: String = "generic"
     override val displayName: String = "通用版"
+    override val showAppChannelSubline: Boolean = true
     override val menuGridColumns: Int = 3
     override val menuGridRows: Int = 3
 

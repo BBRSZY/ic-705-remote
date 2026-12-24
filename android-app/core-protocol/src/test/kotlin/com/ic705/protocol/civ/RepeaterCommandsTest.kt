@@ -23,10 +23,42 @@ class RepeaterCommandsTest {
 
     @Test
     fun duplexAndOffsetFrequencyEncodeAndDecodeCleanly() {
+        val simplex = CivCommands.setDuplexMode(DuplexMode.SIMPLEX)
+        assertContentEquals(
+            byteArrayOf(0xFE.toByte(), 0xFE.toByte(), 0xA4.toByte(), 0xE0.toByte(), 0x0F, 0x10, 0xFD.toByte()),
+            simplex.encode()
+        )
+        assertEquals(DuplexMode.SIMPLEX, CivReplies.duplex(simplex))
+
         val dupMinus = CivCommands.setDuplexMode(DuplexMode.DUP_MINUS)
+        assertContentEquals(
+            byteArrayOf(0xFE.toByte(), 0xFE.toByte(), 0xA4.toByte(), 0xE0.toByte(), 0x0F, 0x11, 0xFD.toByte()),
+            dupMinus.encode()
+        )
         assertEquals(0x0F, dupMinus.command)
         assertEquals(0x11, dupMinus.data[0].toInt() and 0xFF)
         assertEquals(DuplexMode.DUP_MINUS, CivReplies.duplex(dupMinus))
+
+        val dupPlus = CivCommands.setDuplexMode(DuplexMode.DUP_PLUS)
+        assertContentEquals(
+            byteArrayOf(0xFE.toByte(), 0xFE.toByte(), 0xA4.toByte(), 0xE0.toByte(), 0x0F, 0x12, 0xFD.toByte()),
+            dupPlus.encode()
+        )
+        assertEquals(DuplexMode.DUP_PLUS, CivReplies.duplex(dupPlus))
+
+        // 亚音/数字亚音关闭指令精确字节帧（0x16 42/43/4B 00）
+        assertContentEquals(
+            byteArrayOf(0xFE.toByte(), 0xFE.toByte(), 0xA4.toByte(), 0xE0.toByte(), 0x16, 0x42, 0x00, 0xFD.toByte()),
+            CivCommands.setFunction(CivCommands.FUNC_TONE, 0).encode()
+        )
+        assertContentEquals(
+            byteArrayOf(0xFE.toByte(), 0xFE.toByte(), 0xA4.toByte(), 0xE0.toByte(), 0x16, 0x43, 0x00, 0xFD.toByte()),
+            CivCommands.setFunction(CivCommands.FUNC_TSQL, 0).encode()
+        )
+        assertContentEquals(
+            byteArrayOf(0xFE.toByte(), 0xFE.toByte(), 0xA4.toByte(), 0xE0.toByte(), 0x16, 0x4B, 0x00, 0xFD.toByte()),
+            CivCommands.setFunction(CivCommands.FUNC_DTCS, 0).encode()
+        )
 
         val vhfOffset = CivCommands.setOffsetFrequency(RepeaterPresets.VHF_OFFSET_HZ)
         assertEquals(0x0D, vhfOffset.command)

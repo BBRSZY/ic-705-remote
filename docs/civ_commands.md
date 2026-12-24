@@ -227,7 +227,7 @@ FE FE A4 E0 | 27 00 | 00(固定) | seq(BCD) | seqMax(BCD) | mode(BCD)
 
 | 功能 | 命令字 / 子命令 | 数据字节与格式 | 证据等级 |
 |---|---|---|---|
-| 读/写差频与 SPLIT | `0x0F` | 无数据=读；`00`=Simplex、`01`=SPLIT ON、`11`=DUP-、`12`=DUP+ | `[A]`/`[C]` |
+| 读/写差频与 SPLIT | `0x0F` | 无数据=读；`00`=SPLIT OFF、`01`=SPLIT ON、`10`=Cancel DUP（直频）、`11`=DUP-、`12`=DUP+ | `[A]`/`[C]` |
 | 读/写频差值 Offset | `0x0C` / `0x0D` | `0x0C` 无数据=读；`0x0D` + 5B 小端 BCD 频率（VHF `600_000` Hz、UHF `5_000_000` Hz） | `[C]` |
 | 亚音模式开关 | `0x16 0x42/43/4B` | `42`=TONE、`43`=TSQL、`4B`=DTCS；`00`=OFF、`01`=ON | `[C]` |
 | 读/写 TONE / TSQL 频率 | `0x1B 0x00` / `0x1B 0x01` | 3 字节：`00` + 2B 大端 BCD（0.1 Hz 单位，如 `88.5 Hz` → `00 08 85`） | `[C]` |

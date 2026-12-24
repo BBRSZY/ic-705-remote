@@ -1,5 +1,6 @@
 package com.ic705.app.edition
 
+import com.ic705.app.AppChannelPrimaryDisplay
 import com.ic705.app.RadioSessionCoordinator
 import com.ic705.hardware.HardwareKeyPolicy
 import com.ic705.hardware.PrimaryPttConfig
@@ -21,6 +22,7 @@ class EditionProfileTest {
         val profile = EditionProfileProvider.create()
 
         assertEquals("bodycam", profile.editionId)
+        assertFalse(profile.showAppChannelSubline)
         assertEquals(2, profile.menuGridColumns)
         assertEquals(3, profile.menuGridRows)
         assertFalse(profile.layoutPolicy.twoRowSideBySideQuickModules)
@@ -68,5 +70,43 @@ class EditionProfileTest {
         assertEquals(291, coordinator.uiState.value.primaryPtt.keyCode)
         assertEquals(291, savedPrimary?.keyCode)
         assertFalse(coordinator.uiState.value.learningPrimaryPtt)
+    }
+
+    @Test
+    fun bodycamSingleLineAppChannelSwitchesPrimaryAndHidesSubline() {
+        val profile = EditionProfileProvider.create()
+        assertFalse(profile.showAppChannelSubline)
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val coordinator = RadioSessionCoordinator(
+            scope = scope,
+            audioEngine = null,
+            hardwareKeyPolicy = profile.pttKeyPolicy.hardwareKeyPolicy
+        )
+
+        assertEquals(AppChannelPrimaryDisplay.CHANNEL_NAME, coordinator.uiState.value.appChannelPrimaryDisplay)
+        val (nameMain, nameBanner) = AppChannelPrimaryDisplay.formatMainDisplay(
+            groupName = "本地中继",
+            channelName = "白云",
+            formattedFreq = "439.350.000 MHz",
+            extraTag = " · DUP- TONE",
+            mode = coordinator.uiState.value.appChannelPrimaryDisplay,
+            showSubline = profile.showAppChannelSubline
+        )
+        assertEquals("白云", nameMain)
+        assertEquals(null, nameBanner)
+
+        coordinator.toggleAppChannelPrimaryDisplay()
+        assertEquals(AppChannelPrimaryDisplay.FREQUENCY, coordinator.uiState.value.appChannelPrimaryDisplay)
+        val (freqMain, freqBanner) = AppChannelPrimaryDisplay.formatMainDisplay(
+            groupName = "本地中继",
+            channelName = "白云",
+            formattedFreq = "439.350.000 MHz",
+            extraTag = " · DUP- TONE",
+            mode = coordinator.uiState.value.appChannelPrimaryDisplay,
+            showSubline = profile.showAppChannelSubline
+        )
+        assertEquals("439.350.000 MHz", freqMain)
+        assertEquals(null, freqBanner)
     }
 }

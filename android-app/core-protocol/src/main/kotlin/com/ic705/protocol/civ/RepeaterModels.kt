@@ -4,7 +4,7 @@ package com.ic705.protocol.civ
  * 中继差频方向（对应 CI-V 0x0F）。
  */
 enum class DuplexMode(val wire: Int, val label: String) {
-    SIMPLEX(0x00, "Simplex"),
+    SIMPLEX(0x10, "Simplex"),
     DUP_MINUS(0x11, "DUP-"),
     DUP_PLUS(0x12, "DUP+");
 

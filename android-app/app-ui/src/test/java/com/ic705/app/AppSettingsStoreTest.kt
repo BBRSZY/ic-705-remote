@@ -438,7 +438,7 @@ class AppSettingsStoreTest {
         assertFalse(slots1[1].isBound())
 
         // 写入 T2..T6、切换默认槽位与清空 T1
-        migratedStore.saveTxAudioSlot(TxAudioSlotConfig(2, "content://audio/2", "ba7ndz.mp3"))
+        migratedStore.saveTxAudioSlot(TxAudioSlotConfig(2, "content://audio/2", "sample_voice.mp3"))
         migratedStore.saveTxAudioSlot(TxAudioSlotConfig(6, "content://audio/6", "beacon.m4a"))
         migratedStore.saveSelectedTxAudioSlot(2)
         migratedStore.clearTxAudioSlot(1)
@@ -448,7 +448,7 @@ class AppSettingsStoreTest {
         assertEquals(2, reloaded.loadSelectedTxAudioSlot())
         assertFalse(slots2[0].isBound())
         assertEquals("未设置", slots2[0].shortLabel())
-        assertEquals("ba7ndz", slots2[1].displayName)
+        assertEquals("sample_voice", slots2[1].displayName)
         assertEquals("beacon", slots2[5].displayName)
     }
 
@@ -516,6 +516,28 @@ class AppSettingsStoreTest {
         )
         assertEquals("439.350.000 MHz", freqMain)
         assertEquals("默认分组 · 白云 · DUP- TONE", freqBanner)
+
+        val (singleNameMain, singleNameBanner) = AppChannelPrimaryDisplay.formatMainDisplay(
+            groupName = "默认分组",
+            channelName = "白云",
+            formattedFreq = "439.350.000 MHz",
+            extraTag = " · DUP- TONE",
+            mode = AppChannelPrimaryDisplay.CHANNEL_NAME,
+            showSubline = false
+        )
+        assertEquals("白云", singleNameMain)
+        assertEquals(null, singleNameBanner)
+
+        val (singleFreqMain, singleFreqBanner) = AppChannelPrimaryDisplay.formatMainDisplay(
+            groupName = "默认分组",
+            channelName = "白云",
+            formattedFreq = "439.350.000 MHz",
+            extraTag = " · DUP- TONE",
+            mode = AppChannelPrimaryDisplay.FREQUENCY,
+            showSubline = false
+        )
+        assertEquals("439.350.000 MHz", singleFreqMain)
+        assertEquals(null, singleFreqBanner)
 
         store1.saveAppChannelPrimaryDisplay(AppChannelPrimaryDisplay.FREQUENCY)
         store1.saveSentinelAutoRecordEnabled(true)

@@ -1,5 +1,6 @@
 package com.ic705.app.edition
 
+import com.ic705.app.AppChannelPrimaryDisplay
 import com.ic705.hardware.CustomKeyAction
 import com.ic705.hardware.CustomSlotConfig
 import com.ic705.hardware.HardwareKeyPolicy
@@ -21,6 +22,7 @@ class EditionProfileTest {
         val profile = EditionProfileProvider.create()
 
         assertEquals("generic", profile.editionId)
+        assertTrue(profile.showAppChannelSubline)
         assertEquals(3, profile.menuGridColumns)
         assertEquals(3, profile.menuGridRows)
         assertTrue(profile.layoutPolicy.defaultModuleVisibility.showMeters)
@@ -207,5 +209,33 @@ class EditionProfileTest {
         coordinator.setTxMeterConfig(9, listOf(com.ic705.protocol.meter.MeterId.POWER))
         assertEquals(6, coordinator.uiState.value.txMeterCount)
         assertEquals(6, coordinator.uiState.value.txMeterIds.size)
+    }
+
+    @Test
+    fun genericKeepsDualLineAppChannelDisplay() {
+        val profile = EditionProfileProvider.create()
+        assertTrue(profile.showAppChannelSubline)
+
+        val (nameMain, nameBanner) = AppChannelPrimaryDisplay.formatMainDisplay(
+            groupName = "本地中继",
+            channelName = "白云",
+            formattedFreq = "439.350.000 MHz",
+            extraTag = " · DUP- TONE",
+            mode = AppChannelPrimaryDisplay.CHANNEL_NAME,
+            showSubline = profile.showAppChannelSubline
+        )
+        assertEquals("白云", nameMain)
+        assertEquals("本地中继 · 439.350.000 MHz · DUP- TONE", nameBanner)
+
+        val (freqMain, freqBanner) = AppChannelPrimaryDisplay.formatMainDisplay(
+            groupName = "本地中继",
+            channelName = "白云",
+            formattedFreq = "439.350.000 MHz",
+            extraTag = " · DUP- TONE",
+            mode = AppChannelPrimaryDisplay.FREQUENCY,
+            showSubline = profile.showAppChannelSubline
+        )
+        assertEquals("439.350.000 MHz", freqMain)
+        assertEquals("本地中继 · 白云 · DUP- TONE", freqBanner)
     }
 }

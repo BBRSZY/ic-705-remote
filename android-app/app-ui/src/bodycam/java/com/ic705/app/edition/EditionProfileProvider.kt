@@ -31,6 +31,7 @@ internal object BodycamEditionProfile : AppEditionProfile {
     override val supportsBluetoothVoice: Boolean = true
     // 蓝牙 HFP 本地音频槽位注入（AudioTrack + tinymix）已实现但暂未完成真机放行，先保持关闭门禁
     override val supportsBluetoothLocalFileTx: Boolean = false
+    override val showAppChannelSubline: Boolean = false
     override val menuGridColumns: Int = 2
     override val menuGridRows: Int = 3
 

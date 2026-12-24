@@ -908,7 +908,7 @@ class MainActivity : AppCompatActivity() {
         styleToggle(binding.vfoMemoryToggleButton, s.memoryMode)
         styleToggle(binding.appChannelQuickButton, s.isAppChannelMode)
         val appCh = s.activeAppChannel
-        if (appCh != null) {
+        val bannerText = if (appCh != null && editionProfile.showAppChannelSubline) {
             val grpName = s.activeAppGroup?.name ?: com.ic705.protocol.favorites.ChannelGroup.DEFAULT_GROUP_NAME
             val extraTag = buildString {
                 if (appCh.duplex != com.ic705.protocol.civ.DuplexMode.SIMPLEX) {
@@ -918,13 +918,18 @@ class MainActivity : AppCompatActivity() {
                     append(" ").append(appCh.toneMode.label)
                 }
             }
-            val bannerText = AppChannelPrimaryDisplay.formatDisplay(
+            AppChannelPrimaryDisplay.formatMainDisplay(
                 groupName = grpName,
                 channelName = appCh.name,
                 formattedFreq = freqText,
                 extraTag = extraTag,
-                mode = s.appChannelPrimaryDisplay
+                mode = s.appChannelPrimaryDisplay,
+                showSubline = editionProfile.showAppChannelSubline
             ).second
+        } else {
+            null
+        }
+        if (bannerText != null) {
             ThemeHelper.applyTextIfChanged(binding.appChannelBannerText, bannerText)
             ThemeHelper.applyTextColorIfChanged(
                 binding.appChannelBannerText,

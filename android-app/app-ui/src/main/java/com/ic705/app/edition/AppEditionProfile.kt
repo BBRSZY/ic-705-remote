@@ -128,6 +128,14 @@ interface AppEditionProfile {
     val supportsBluetoothLocalFileTx: Boolean
         get() = false
 
+    /**
+     * 使用 App 内置信道库时，主屏大字区上方是否显示青色副显示栏。
+     * - bodycam 设为 false（主屏改为单项显示，副显示栏设为 View.GONE 回收纵向空间）；
+     * - generic 设为 true（保持现有主副双行显示）。
+     */
+    val showAppChannelSubline: Boolean
+        get() = true
+
     /** IC-705 MENU 磁贴网格列数（bodycam 固定 2 列，generic 默认 3 列）。 */
     val menuGridColumns: Int
         get() = 2
