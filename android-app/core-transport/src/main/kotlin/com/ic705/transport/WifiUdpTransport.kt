@@ -348,11 +348,12 @@ class WifiUdpTransport(
         }
 
         // 预先创建三个 socket，便于在 ConnInfo(0x90) 里上报真实的本地 CI-V / 音频端口。
-        val controlSock = newSocket()
+        val targetAddr = rigAddress
+        val controlSock = newSocket(targetAddr)
         controlSocket = controlSock
-        val civSock = newSocket()
+        val civSock = newSocket(targetAddr)
         civSocket = civSock
-        val audioSock = newSocket()
+        val audioSock = newSocket(targetAddr)
         audioSocket = audioSock
 
         val controlQueue = Channel<ByteArray>(Channel.UNLIMITED)
@@ -665,11 +666,16 @@ class WifiUdpTransport(
 
     // ---------------- 内部工具 ----------------
 
-    private fun newSocket(): DatagramSocket {
+    internal fun newSocket(targetAddress: InetAddress? = rigAddress): DatagramSocket {
         val socket = DatagramSocket()
         socket.soTimeout = READ_TIMEOUT_MS.toInt()
-        // 绑定必须在任何发送之前完成；失败要炸出来，不能悄悄退回蜂窝网络。
-        binder.bind(socket)
+        // 绑定必须在任何发送之前完成；失败时先安全关闭 socket，避免重试泄漏 FD。
+        try {
+            binder.bind(socket, targetAddress)
+        } catch (t: Throwable) {
+            socket.closeQuietly()
+            throw t
+        }
         return socket
     }
 
