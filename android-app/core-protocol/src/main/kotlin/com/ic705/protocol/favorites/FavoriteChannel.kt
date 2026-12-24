@@ -25,7 +25,8 @@ data class FavoriteChannel(
     val toneTenthsHz: Int? = null,
     val dtcsCode: Int? = null,
     val dtcsPolarity: DtcsPolarity? = null,
-    val scanEnabled: Boolean = true
+    val scanEnabled: Boolean = true,
+    val groupId: String = ChannelGroup.DEFAULT_GROUP_ID
 ) {
     init {
         require(id.isNotBlank()) { "FavoriteChannel id must not be blank" }
@@ -33,6 +34,7 @@ data class FavoriteChannel(
         if (repeaterOffsetHz != null) {
             require(repeaterOffsetHz >= 0L) { "repeaterOffsetHz must be non-negative: $repeaterOffsetHz" }
         }
+        require(groupId.isNotBlank()) { "FavoriteChannel groupId must not be blank" }
     }
 }
 
@@ -67,7 +69,7 @@ object FavoriteChannelJson {
         }
     }
 
-    private fun StringBuilder.appendObject(ch: FavoriteChannel) {
+    internal fun StringBuilder.appendObject(ch: FavoriteChannel) {
         append('{')
         appendKeyValue("id", ch.id); append(',')
         appendKeyValue("name", ch.name); append(',')
@@ -86,23 +88,24 @@ object FavoriteChannelJson {
             appendKeyRaw("dtcsPolarity", "null")
         }
         append(',')
-        appendKeyRaw("scanEnabled", ch.scanEnabled.toString())
+        appendKeyRaw("scanEnabled", ch.scanEnabled.toString()); append(',')
+        appendKeyValue("groupId", ch.groupId)
         append('}')
     }
 
-    private fun StringBuilder.appendKeyValue(key: String, value: String) {
+    internal fun StringBuilder.appendKeyValue(key: String, value: String) {
         appendEscapedString(key)
         append(':')
         appendEscapedString(value)
     }
 
-    private fun StringBuilder.appendKeyRaw(key: String, rawValue: String) {
+    internal fun StringBuilder.appendKeyRaw(key: String, rawValue: String) {
         appendEscapedString(key)
         append(':')
         append(rawValue)
     }
 
-    private fun StringBuilder.appendEscapedString(value: String) {
+    internal fun StringBuilder.appendEscapedString(value: String) {
         append('"')
         for (c in value) {
             when (c) {
@@ -124,7 +127,7 @@ object FavoriteChannelJson {
         append('"')
     }
 
-    private fun mapToChannel(map: Map<*, *>): FavoriteChannel? {
+    internal fun mapToChannel(map: Map<*, *>): FavoriteChannel? {
         val id = (map["id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val name = map["name"] as? String ?: return null
         val frequencyHz = (map["frequencyHz"] as? Number)?.toLong()?.takeIf { it > 0L } ?: return null
@@ -147,6 +150,7 @@ object FavoriteChannelJson {
         val dtcsPolarity = (map["dtcsPolarity"] as? String)
             ?.let { p -> DtcsPolarity.entries.firstOrNull { it.name == p } }
         val scanEnabled = (map["scanEnabled"] as? Boolean) ?: true
+        val groupId = (map["groupId"] as? String)?.takeIf { it.isNotBlank() } ?: ChannelGroup.DEFAULT_GROUP_ID
 
         return FavoriteChannel(
             id = id,
@@ -161,11 +165,12 @@ object FavoriteChannelJson {
             toneTenthsHz = toneTenthsHz,
             dtcsCode = dtcsCode,
             dtcsPolarity = dtcsPolarity,
-            scanEnabled = scanEnabled
+            scanEnabled = scanEnabled,
+            groupId = groupId
         )
     }
 
-    private class MiniJsonParser(private val input: String) {
+    internal class MiniJsonParser(private val input: String) {
         private var pos = 0
 
         fun parseValueOrNull(): Any? {

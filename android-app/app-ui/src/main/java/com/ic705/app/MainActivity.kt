@@ -43,6 +43,8 @@ import com.ic705.protocol.scanner.DeltaFScanStatus
 import com.ic705.protocol.scanner.ScannerStatus
 import com.ic705.protocol.scope.ScopeMode
 import com.ic705.protocol.state.TxState
+import com.ic705.protocol.transport.LinkRttGrade
+import com.ic705.protocol.transport.LinkRttSmoother
 import com.ic705.protocol.transport.LinkState
 import com.ic705.protocol.transport.TransportKind
 import kotlinx.coroutines.launch
@@ -70,18 +72,26 @@ class MainActivity : AppCompatActivity() {
     private var isActivityVisible = false
     private var perfMonitorDesired = false
     private var lastStickyFreqBar: Boolean? = null
+    private var lastAppliedModuleOrder: List<MainPanelModule>? = null
+    private var lastFreqNameMode: Boolean? = null
     private var lastFreqSearchRowLayoutKey: Int = -1
     private var lastAudioVoiceRowLayoutKey: Int = -1
     private var expPerfMonitor: ExpPerfMonitor? = null
+    private lateinit var channelBackupController: ChannelLibraryBackupController
 
     override fun onCreate(savedInstanceState: Bundle?) {
         isLightTheme = ThemeHelper.applyActivityTheme(this)
         super.onCreate(savedInstanceState)
+        channelBackupController = ChannelLibraryBackupController(this) { coordinator }
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         ThemeHelper.applyViewTree(binding.root, isLightTheme)
         binding.rxMeterView.setLightTheme(isLightTheme)
         binding.txMeterView.setLightTheme(isLightTheme)
+        binding.txMeterView.setTxLayoutPolicy(
+            maxTxMeters = editionProfile.layoutPolicy.txMeterMaxCount,
+            twoColumnGridFor3Plus = editionProfile.layoutPolicy.useTwoColumnTxMeterGrid
+        )
         applyScopeControlsWeight()
         editionProfile.layoutPolicy.applyWindowInsets(this, binding.root)
 
@@ -238,13 +248,20 @@ class MainActivity : AppCompatActivity() {
         }
         binding.quickScanCard.onToggleFavScan = { coordinator.toggleFavoriteScan() }
         binding.quickScanCard.onOpenSettings = {
-            startActivity(Intent(this, FeatureSettingsActivity::class.java))
+            DeltaFScanDialog.show(
+                this,
+                coordinator,
+                isLightTheme,
+                DeltaFScanDialog.DialogMode.PEAK_SENTINEL_ONLY,
+                DeltaFScanDialog.ScanHubTab.CHANNEL_SCAN
+            )
         }
 
         binding.quickPeakCard.onToggleSentinel = { coordinator.toggleSentinel() }
         binding.quickPeakCard.onToggleAutoJump = {
             coordinator.setSentinelAutoJumpEnabled(!coordinator.uiState.value.sentinelAutoJumpEnabled)
         }
+        binding.quickPeakCard.onToggleLockStrongest = { coordinator.toggleLockStrongestPeak() }
         binding.quickPeakCard.onJumpMax = { coordinator.jumpToMaxPeak() }
         binding.quickPeakCard.onJumpNext = { coordinator.jumpToNextPeak() }
         binding.quickPeakCard.onIgnorePeak = { coordinator.ignoreCurrentPeak() }
@@ -289,8 +306,37 @@ class MainActivity : AppCompatActivity() {
             coordinator.stepFrequency(coordinator.uiState.value.tuningStepHz * 10L)
         }
         binding.stepSelectButton.setOnClickListener { showStepDialog() }
-        binding.memoPrevChannelButton.setOnClickListener { coordinator.stepMemoryChannel(-1) }
-        binding.memoNextChannelButton.setOnClickListener { coordinator.stepMemoryChannel(1) }
+        binding.memoPrevChannelButton.setOnClickListener {
+            if (coordinator.uiState.value.isAppChannelMode) {
+                coordinator.stepAppChannel(-1)
+            } else {
+                coordinator.stepMemoryChannel(-1)
+            }
+        }
+        binding.memoNextChannelButton.setOnClickListener {
+            if (coordinator.uiState.value.isAppChannelMode) {
+                coordinator.stepAppChannel(1)
+            } else {
+                coordinator.stepMemoryChannel(1)
+            }
+        }
+        binding.appChannelQuickButton.setOnClickListener {
+            coordinator.toggleAppChannelMode()
+        }
+        binding.appChannelQuickButton.setOnLongClickListener {
+            ChannelLibraryDialog.show(
+                this,
+                coordinator,
+                isLightTheme,
+                onBackupClick = { channelBackupController.showBackupDialog() }
+            )
+            true
+        }
+        binding.appChannelBannerText.setOnClickListener {
+            if (coordinator.uiState.value.isAppChannelMode) {
+                coordinator.toggleAppChannelPrimaryDisplay()
+            }
+        }
 
         binding.modeCycleButton.setOnClickListener { showModeDialog() }
         binding.filterCycleButton.setOnClickListener {
@@ -422,7 +468,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 launch {
                     coordinator.openFavoritesEvents.collect {
-                        FavoriteChannelsDialog.show(this@MainActivity, coordinator, isLightTheme)
+                        ChannelLibraryDialog.show(
+                            this@MainActivity,
+                            coordinator,
+                            isLightTheme,
+                            onBackupClick = { channelBackupController.showBackupDialog() }
+                        )
                     }
                 }
             }
@@ -449,6 +500,19 @@ class MainActivity : AppCompatActivity() {
             LinkState.DISCONNECTED -> if (isLightTheme) R.color.ic705_light_text_primary else R.color.ic705_text_primary
         }
         ThemeHelper.applyTextColorIfChanged(binding.statusText, statusColorRes)
+        val rttMs = s.linkRttMs
+        if (s.linkState == LinkState.READY && s.transportKind == TransportKind.WIFI_UDP && rttMs != null) {
+            ThemeHelper.applyTextIfChanged(binding.linkRttText, "${rttMs}ms")
+            val rttColorRes = when (LinkRttSmoother.gradeOf(rttMs)) {
+                LinkRttGrade.GOOD -> if (isLightTheme) R.color.ic705_light_connected_green else R.color.ic705_connected_green
+                LinkRttGrade.WARN -> if (isLightTheme) R.color.ic705_light_rtt_warn else R.color.ic705_rtt_warn
+                LinkRttGrade.BAD -> R.color.ic705_danger
+            }
+            ThemeHelper.applyTextColorIfChanged(binding.linkRttText, rttColorRes)
+            ThemeHelper.applyVisibilityIfChanged(binding.linkRttText, View.VISIBLE)
+        } else {
+            ThemeHelper.applyVisibilityIfChanged(binding.linkRttText, View.GONE)
+        }
         val activeKind = s.transportKind ?: s.lastTransportKind
         val addrTag = "CI-V 0x%02X".format(s.radioCivAddress)
         val linkCapLabel = when (s.transportKind) {
@@ -495,9 +559,40 @@ class MainActivity : AppCompatActivity() {
         styleToggle(binding.quickConnectButton, false)
 
         val freqText = s.frequencyHz?.let { formatFrequency(it) } ?: getString(R.string.frequency_placeholder)
-        ThemeHelper.applyTextIfChanged(binding.frequencyText, freqText)
+        val appChForFreq = s.activeAppChannel
+        val isChannelNamePrimary = appChForFreq != null &&
+            s.appChannelPrimaryDisplay == AppChannelPrimaryDisplay.CHANNEL_NAME
+        val primaryDisplayText = if (appChForFreq != null) {
+            val grpName = s.activeAppGroup?.name ?: com.ic705.protocol.favorites.ChannelGroup.DEFAULT_GROUP_NAME
+            val extraTag = buildString {
+                if (appChForFreq.duplex != com.ic705.protocol.civ.DuplexMode.SIMPLEX) {
+                    append(" · ").append(appChForFreq.duplex.label)
+                }
+                if (appChForFreq.toneMode != com.ic705.protocol.civ.ToneMode.OFF) {
+                    append(" ").append(appChForFreq.toneMode.label)
+                }
+            }
+            AppChannelPrimaryDisplay.formatDisplay(
+                groupName = grpName,
+                channelName = appChForFreq.name,
+                formattedFreq = freqText,
+                extraTag = extraTag,
+                mode = s.appChannelPrimaryDisplay
+            ).first
+        } else {
+            freqText
+        }
+        if (lastFreqNameMode != isChannelNamePrimary) {
+            lastFreqNameMode = isChannelNamePrimary
+            binding.frequencyText.typeface = if (isChannelNamePrimary) {
+                android.graphics.Typeface.DEFAULT_BOLD
+            } else {
+                android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+            }
+        }
+        ThemeHelper.applyTextIfChanged(binding.frequencyText, primaryDisplayText)
         if (compactMode) {
-            ThemeHelper.applyTextIfChanged(binding.compactFreqText, freqText)
+            ThemeHelper.applyTextIfChanged(binding.compactFreqText, primaryDisplayText)
         }
         if (s.frequencyHz != null && s.capabilities.scope && s.showScope) {
             binding.spectrumView.updateTunedFrequency(s.frequencyHz)
@@ -630,6 +725,7 @@ class MainActivity : AppCompatActivity() {
                 targetParent.addView(card, insertIndex)
             }
         }
+        applyMainModuleOrder(s.mainModuleOrder)
 
         val expPerfVisible = ExpPerfParser.isExpPackageName(packageName) && s.showExpPerfMonitor
         if (perfMonitorDesired != expPerfVisible) {
@@ -677,9 +773,14 @@ class MainActivity : AppCompatActivity() {
             val df = s.deltaFScanState
             val dfRunning = df.status != DeltaFScanStatus.IDLE
             val favRunning = s.scannerState.status != ScannerStatus.IDLE
+            val favStopReason = s.scannerState.stopReason
             val scanSummary = when {
                 dfRunning -> "SCAN · ∂F"
                 favRunning -> "SCAN · FAV"
+                favStopReason == com.ic705.protocol.scanner.ScannerStopReason.MANUAL_FREQ_CHANGE -> "SCAN · 已停(改频)"
+                favStopReason == com.ic705.protocol.scanner.ScannerStopReason.PTT_PRESSED -> "SCAN · 已停(PTT)"
+                favStopReason == com.ic705.protocol.scanner.ScannerStopReason.LINK_LOST -> "SCAN · 已停(断链)"
+                favStopReason == com.ic705.protocol.scanner.ScannerStopReason.TUNE_FAILED -> "SCAN · 已停(失败)"
                 df.hits.isNotEmpty() -> "SCAN · 命中 ${df.hits.size}"
                 else -> "SCAN"
             }
@@ -697,16 +798,25 @@ class MainActivity : AppCompatActivity() {
         ThemeHelper.applyVisibilityIfChanged(binding.quickPeakCard, if (s.showQuickPeak) View.VISIBLE else View.GONE)
         if (s.showQuickPeak) {
             val topPeak = s.spectrumPeaks.firstOrNull()
-            val peakSummary = if (topPeak != null) {
-                "PEAK · %.3f MHz".format(java.util.Locale.US, topPeak.frequencyHz / 1_000_000.0)
-            } else {
-                "PEAK"
+            val peakSummary = when {
+                s.peakLockStrongest && s.lockedPeakFrequencyHz != null ->
+                    "锁峰 · %.3f MHz".format(java.util.Locale.US, s.lockedPeakFrequencyHz / 1_000_000.0)
+                s.peakDwellRemainingSec > 0 ->
+                    "驻留 %ds%s".format(
+                        java.util.Locale.US,
+                        s.peakDwellRemainingSec,
+                        if (s.peakDwellPausedBySquelch) "(暂)" else ""
+                    )
+                topPeak != null ->
+                    "PEAK · %.3f MHz".format(java.util.Locale.US, topPeak.frequencyHz / 1_000_000.0)
+                else -> "PEAK"
             }
             binding.quickPeakCard.render(
                 QuickPeakUiState(
                     scopeSupported = s.capabilities.scope,
                     sentinelEnabled = s.sentinelEnabled,
                     autoJumpEnabled = s.sentinelAutoJumpEnabled,
+                    lockStrongest = s.peakLockStrongest,
                     topPeakSummary = peakSummary,
                     ignoredCount = s.ignoredPeakCount,
                     thresholdDelta = s.peakThresholdDelta
@@ -776,8 +886,37 @@ class MainActivity : AppCompatActivity() {
 
         ThemeHelper.applyTextIfChanged(binding.vfoMemoryToggleButton, if (s.memoryMode) "MEMO" else "VFO")
         styleToggle(binding.vfoMemoryToggleButton, s.memoryMode)
-        ThemeHelper.applyVisibilityIfChanged(binding.vfoStepRow, if (s.memoryMode) View.GONE else View.VISIBLE)
-        ThemeHelper.applyVisibilityIfChanged(binding.memoChannelRow, if (s.memoryMode) View.VISIBLE else View.GONE)
+        styleToggle(binding.appChannelQuickButton, s.isAppChannelMode)
+        val appCh = s.activeAppChannel
+        if (appCh != null) {
+            val grpName = s.activeAppGroup?.name ?: com.ic705.protocol.favorites.ChannelGroup.DEFAULT_GROUP_NAME
+            val extraTag = buildString {
+                if (appCh.duplex != com.ic705.protocol.civ.DuplexMode.SIMPLEX) {
+                    append(" · ").append(appCh.duplex.label)
+                }
+                if (appCh.toneMode != com.ic705.protocol.civ.ToneMode.OFF) {
+                    append(" ").append(appCh.toneMode.label)
+                }
+            }
+            val bannerText = AppChannelPrimaryDisplay.formatDisplay(
+                groupName = grpName,
+                channelName = appCh.name,
+                formattedFreq = freqText,
+                extraTag = extraTag,
+                mode = s.appChannelPrimaryDisplay
+            ).second
+            ThemeHelper.applyTextIfChanged(binding.appChannelBannerText, bannerText)
+            ThemeHelper.applyTextColorIfChanged(
+                binding.appChannelBannerText,
+                if (isLightTheme) R.color.ic705_light_cyan_dark else R.color.ic705_cyan_glow
+            )
+            ThemeHelper.applyVisibilityIfChanged(binding.appChannelBannerText, View.VISIBLE)
+        } else {
+            ThemeHelper.applyVisibilityIfChanged(binding.appChannelBannerText, View.GONE)
+        }
+        val showChannelRow = s.memoryMode || s.isAppChannelMode
+        ThemeHelper.applyVisibilityIfChanged(binding.vfoStepRow, if (showChannelRow) View.GONE else View.VISIBLE)
+        ThemeHelper.applyVisibilityIfChanged(binding.memoChannelRow, if (showChannelRow) View.VISIBLE else View.GONE)
 
         if (showScopeNow) {
             ThemeHelper.styleScopeToggleButton(binding.scopeToggleButton, s.scopeEnabled, isLightTheme)
@@ -1034,6 +1173,36 @@ class MainActivity : AppCompatActivity() {
             vPad
         )
         return layoutKey
+    }
+
+    private fun applyMainModuleOrder(order: List<MainPanelModule>) {
+        if (lastAppliedModuleOrder == order) return
+        lastAppliedModuleOrder = order
+        val parent = binding.fullPanelContent
+        val viewForModule: (MainPanelModule) -> View = { mod ->
+            when (mod) {
+                MainPanelModule.METERS -> binding.meterCard
+                MainPanelModule.SCOPE -> binding.scopeCard
+                MainPanelModule.CONTROLS -> binding.controlsCard
+                MainPanelModule.QUICK_SCAN_PEAK -> binding.quickFreqSearchRow
+                MainPanelModule.QUICK_AUDIO_VOICE -> binding.quickAudioVoiceRow
+            }
+        }
+        val orderedViews = order.map(viewForModule)
+        val freqOffset = if (binding.coreFreqCard.parent === parent) 1 else 0
+        val alreadyOrdered = orderedViews.withIndex().all { (idx, v) ->
+            parent.getChildAt(freqOffset + idx) === v
+        }
+        if (alreadyOrdered) return
+        for (v in orderedViews) {
+            if (v.parent === parent) {
+                parent.removeView(v)
+            }
+        }
+        orderedViews.forEachIndexed { idx, v ->
+            val insertAt = (freqOffset + idx).coerceAtMost(parent.childCount)
+            parent.addView(v, insertAt)
+        }
     }
 
     private fun applyScopeControlsWeight() {

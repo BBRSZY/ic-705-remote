@@ -240,4 +240,64 @@ class ChannelScannerEngineTest {
         assertEquals(ScannerStopReason.LINK_LOST, engine.state.value.stopReason)
         assertFalse(engine.start(listOf(ch1, ch3)))
     }
+
+    @Test
+    fun `late replies from 1-2 hops ago or scan targets do not stop scan while external freq does`() = runTest {
+        val port = FakeScannerPort()
+        val engine = ChannelScannerEngine(
+            port = port,
+            scope = backgroundScope,
+            config = ScanSpeedPreset.TURBO.toScannerConfig(),
+            clock = { testScheduler.currentTime }
+        )
+
+        assertTrue(engine.start(listOf(ch1, ch3, ch4)))
+        runCurrent()
+        // 推进 2 跳到达 ch4（145 -> 438.5 -> 7.05），期间模拟迟到 1~2 跳的旧目标频点回包
+        advanceTimeBy(180L)
+        runCurrent()
+        assertEquals("4", engine.state.value.currentChannel?.id)
+
+        // 迟到 2 跳的 ch1 与迟到 1 跳的 ch3 均不得误停扫频
+        engine.onManualFrequencyChanged(ch1.frequencyHz, fromUserInput = false)
+        engine.onManualFrequencyChanged(ch3.frequencyHz, fromUserInput = false)
+        assertEquals(ScannerStatus.SCANNING, engine.state.value.status)
+
+        // 拧到列表外外部频率 -> 立即停扫并记录清晰 stopDetail
+        engine.onManualFrequencyChanged(14_270_000L, fromUserInput = false)
+        assertEquals(ScannerStatus.IDLE, engine.state.value.status)
+        assertEquals(ScannerStopReason.MANUAL_FREQ_CHANGE, engine.state.value.stopReason)
+        assertTrue(engine.state.value.stopDetail?.contains("14.270 MHz") == true)
+
+        // 用户在 App 内主动调频（即使频点在列表中）也必须立刻停扫
+        assertTrue(engine.start(listOf(ch1, ch3, ch4)))
+        runCurrent()
+        engine.onManualFrequencyChanged(ch3.frequencyHz, fromUserInput = true)
+        assertEquals(ScannerStatus.IDLE, engine.state.value.status)
+        assertEquals(ScannerStopReason.MANUAL_FREQ_CHANGE, engine.state.value.stopReason)
+        assertTrue(engine.state.value.stopDetail?.contains("App主动改频") == true)
+    }
+
+    @Test
+    fun `unexpected exception in tuneToChannel transitions cleanly to IDLE with TUNE_FAILED`() = runTest {
+        val throwingPort = object : ScannerRadioPort {
+            override suspend fun tuneToChannel(channel: FavoriteChannel): Boolean {
+                throw IllegalStateException("boom")
+            }
+            override suspend fun readSquelchOpen(timeoutMs: Long): Boolean? = false
+            override suspend fun readSMeterRaw(): Int? = 0
+        }
+        val engine = ChannelScannerEngine(
+            port = throwingPort,
+            scope = backgroundScope,
+            config = ScanSpeedPreset.TURBO.toScannerConfig(),
+            clock = { testScheduler.currentTime }
+        )
+
+        assertTrue(engine.start(listOf(ch1, ch3)))
+        runCurrent()
+        assertEquals(ScannerStatus.IDLE, engine.state.value.status)
+        assertEquals(ScannerStopReason.TUNE_FAILED, engine.state.value.stopReason)
+        assertTrue(engine.state.value.stopDetail?.contains("IllegalStateException") == true)
+    }
 }

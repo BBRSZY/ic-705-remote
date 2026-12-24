@@ -26,6 +26,7 @@ data class QuickPeakUiState(
     val topPeakSummary: String = "",
     val ignoredCount: Int = 0,
     val autoJumpEnabled: Boolean = false,
+    val lockStrongest: Boolean = false,
     val thresholdDelta: Int = 30
 )
 

@@ -1,5 +1,6 @@
 package com.ic705.app
 
+import android.app.AlertDialog
 import android.app.Dialog
 import android.graphics.Typeface
 import android.text.TextUtils
@@ -15,10 +16,16 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.ic705.app.ui.IcomCheckBoxView
 import com.ic705.app.ui.IcomFullScreenPage
 import com.ic705.protocol.civ.DeltaFSpan
+import com.ic705.protocol.favorites.ChannelScanScope
+import com.ic705.protocol.favorites.FavoriteChannel
 import com.ic705.protocol.scanner.DeltaFHit
 import com.ic705.protocol.scanner.DeltaFScanStatus
+import com.ic705.protocol.scanner.ScanSpeedPreset
+import com.ic705.protocol.scanner.ScannerStatus
+import com.ic705.protocol.scanner.ScannerStopReason
 import com.ic705.protocol.scope.SpectrumPeakDetector
 import com.ic705.protocol.transport.LinkState
 import kotlinx.coroutines.launch
@@ -38,7 +45,14 @@ object DeltaFScanDialog {
         PEAK_SENTINEL_ONLY
     }
 
-    private var activeDialogRef: WeakReference<Dialog>? = null
+    enum class ScanHubTab {
+        PEAK_WATERFALL,
+        CHANNEL_SCAN
+    }
+
+    private var activeHubDialogRef: WeakReference<Dialog>? = null
+    private var activeDfDialogRef: WeakReference<Dialog>? = null
+    private var lastSelectedHubTab: ScanHubTab = ScanHubTab.PEAK_WATERFALL
     private var savedSpan: DeltaFSpan = DeltaFSpan.SPAN_50K
     private var savedFine: Boolean = false
     private var savedResume: Boolean = true
@@ -47,9 +61,11 @@ object DeltaFScanDialog {
         activity: ComponentActivity,
         coordinator: RadioSessionCoordinator,
         isLightTheme: Boolean,
-        mode: DialogMode = DialogMode.DF_SCAN_ONLY
+        mode: DialogMode = DialogMode.DF_SCAN_ONLY,
+        initialTab: ScanHubTab? = null
     ) {
-        val existing = activeDialogRef?.get()
+        val currentRef = if (mode == DialogMode.DF_SCAN_ONLY) activeDfDialogRef else activeHubDialogRef
+        val existing = currentRef?.get()
         if (existing != null && existing.isShowing) {
             return
         }
@@ -84,6 +100,58 @@ object DeltaFScanDialog {
                 if (isLightTheme) R.color.ic705_light_background else R.color.ic705_background
             )
             layoutTransition = null
+        }
+
+        // 顶部轻量页签栏（仅合并页 PEAK_SENTINEL_ONLY 显示：「瀑布寻峰 | 信道扫频」，零动画切换）
+        var activeTab = initialTab ?: lastSelectedHubTab
+        if (initialTab != null && mode == DialogMode.PEAK_SENTINEL_ONLY) {
+            lastSelectedHubTab = initialTab
+        }
+        var onTabChanged: (() -> Unit)? = null
+        var tabPeakBtn: Button? = null
+        var tabScanBtn: Button? = null
+        if (mode == DialogMode.PEAK_SENTINEL_ONLY) {
+            val tabRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(hPadPx, (6 * density).toInt(), hPadPx, (6 * density).toInt())
+                layoutTransition = null
+            }
+            val peakTab = Button(activity).apply {
+                text = "瀑布寻峰"
+                minHeight = compactBtnH
+                minimumHeight = compactBtnH
+                includeFontPadding = false
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+                setTypeface(typeface, Typeface.BOLD)
+                setOnClickListener {
+                    if (activeTab != ScanHubTab.PEAK_WATERFALL) {
+                        activeTab = ScanHubTab.PEAK_WATERFALL
+                        lastSelectedHubTab = activeTab
+                        onTabChanged?.invoke()
+                    }
+                }
+            }
+            val scanTab = Button(activity).apply {
+                text = "信道扫频"
+                minHeight = compactBtnH
+                minimumHeight = compactBtnH
+                includeFontPadding = false
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+                setTypeface(typeface, Typeface.BOLD)
+                setOnClickListener {
+                    if (activeTab != ScanHubTab.CHANNEL_SCAN) {
+                        activeTab = ScanHubTab.CHANNEL_SCAN
+                        lastSelectedHubTab = activeTab
+                        onTabChanged?.invoke()
+                    }
+                }
+            }
+            tabPeakBtn = peakTab
+            tabScanBtn = scanTab
+            tabRow.addView(peakTab, LinearLayout.LayoutParams(0, compactBtnH, 1f).apply { marginEnd = gapPx })
+            tabRow.addView(scanTab, LinearLayout.LayoutParams(0, compactBtnH, 1f))
+            bodyRoot.addView(tabRow)
+            bodyRoot.addView(IcomFullScreenPage.buildDivider(activity, isLightTheme))
         }
 
         val scrollView = ScrollView(activity).apply {
@@ -251,7 +319,7 @@ object DeltaFScanDialog {
 
         // 蓝牙模式在寻峰专页下的提示（仅 PEAK_SENTINEL_ONLY 且不支持频谱时可见）
         val btScopeUnavailableText = TextView(activity).apply {
-            text = "当前为蓝牙 SPP 模式，仅 Wi-Fi 模式支持频谱瀑布自动寻峰"
+            text = "当前为蓝牙 SPP 模式，仅 Wi-Fi 模式支持频谱瀑布自动寻峰；可切至上方「信道扫频」直接使用扫频功能"
             setTextSize(TypedValue.COMPLEX_UNIT_PX, bodyTextPx)
             setTextColor(warnColor)
             setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
@@ -278,9 +346,28 @@ object DeltaFScanDialog {
         val sentinelStatusText = TextView(activity).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
             setTextColor(secondaryColor)
-            setPadding(0, 0, 0, (4 * density).toInt())
+            setPadding(0, 0, 0, (2 * density).toInt())
         }
         sentinelSection.addView(sentinelStatusText)
+
+        val peakModeProfileText = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+            setTextColor(cyanColor)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, 0, 0, (4 * density).toInt())
+        }
+        sentinelSection.addView(peakModeProfileText)
+
+        val activeChannelScanHintText = TextView(activity).apply {
+            text = "提示：当前正在扫描信道库，开启寻峰自动跳频将抢占频率"
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+            setTextColor(warnColor)
+            setPadding(0, 0, 0, (4 * density).toInt())
+            visibility = View.GONE
+        }
+        sentinelSection.addView(activeChannelScanHintText)
 
         val sentinelBtnRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -317,6 +404,58 @@ object DeltaFScanDialog {
         sentinelBtnRow.addView(sentinelAutoJumpBtn, LinearLayout.LayoutParams(0, compactBtnH, 1f).apply { marginEnd = (4 * density).toInt() })
         sentinelBtnRow.addView(sentinelRecBtn, LinearLayout.LayoutParams(0, compactBtnH, 1f))
         sentinelSection.addView(sentinelBtnRow)
+
+        val lockStrongestBtn = Button(activity).apply {
+            text = "锁定最强峰"
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+            includeFontPadding = false
+            minHeight = compactBtnH
+            minimumHeight = compactBtnH
+            setOnClickListener { coordinator.toggleLockStrongestPeak() }
+        }
+        sentinelSection.addView(
+            lockStrongestBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, compactBtnH).apply {
+                topMargin = (4 * density).toInt()
+            }
+        )
+
+        val dwellLabelText = TextView(activity).apply {
+            text = "切峰/跳峰停留时长（静噪开时暂停计时）"
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+            setTextColor(secondaryColor)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, gapPx, 0, (3 * density).toInt())
+        }
+        sentinelSection.addView(dwellLabelText)
+
+        val dwellPresetRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutTransition = null
+        }
+        val dwellPresetBtns = AppSettingsStore.PEAK_DWELL_PRESET_SECONDS.mapIndexed { idx, sec ->
+            Button(activity).apply {
+                text = if (sec == 0) "关闭" else "${sec}s"
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = compactBtnH
+                minimumHeight = compactBtnH
+                includeFontPadding = false
+                setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+                setTypeface(typeface, Typeface.BOLD)
+                setOnClickListener { coordinator.setPeakDwellSeconds(sec) }
+                val lp = LinearLayout.LayoutParams(0, compactBtnH, 1f).apply {
+                    if (idx < AppSettingsStore.PEAK_DWELL_PRESET_SECONDS.lastIndex) {
+                        marginEnd = (4 * density).toInt()
+                    }
+                }
+                dwellPresetRow.addView(this, lp)
+            } to sec
+        }
+        sentinelSection.addView(dwellPresetRow)
 
         // 寻峰/哨兵触发阈值调节：线性 SeekBar（10..100，步进 1），实时展示底噪与触发线
         val thresholdRow = LinearLayout(activity).apply {
@@ -357,8 +496,49 @@ object DeltaFScanDialog {
                 }
             })
         }
+        // 寻峰阈值三档预设（灵敏 +18 / 均衡 +30 / 抗噪 +45）
+        val presetRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+            layoutTransition = null
+        }
+        val thresholdPresets = listOf(
+            "灵敏(+18)" to 18,
+            "均衡(+30)" to 30,
+            "抗噪(+45)" to 45
+        )
+        val thresholdPresetBtns = thresholdPresets.mapIndexed { idx, (label, delta) ->
+            Button(activity).apply {
+                text = label
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = compactBtnH
+                minimumHeight = compactBtnH
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                includeFontPadding = false
+                setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+                setTypeface(typeface, Typeface.BOLD)
+                setOnClickListener {
+                    draggingThresholdSeek = false
+                    coordinator.setPeakThresholdDelta(delta)
+                    thresholdLabelText.text = buildThresholdLabel(delta, coordinator.uiState.value.currentNoiseFloor)
+                    thresholdSeekBar.progress = (delta - SpectrumPeakDetector.MIN_THRESHOLD_DELTA)
+                        .coerceIn(0, thresholdSeekBar.max)
+                }
+                val lp = LinearLayout.LayoutParams(0, compactBtnH, 1f).apply {
+                    if (idx < thresholdPresets.lastIndex) marginEnd = (4 * density).toInt()
+                }
+                presetRow.addView(this, lp)
+            } to delta
+        }
         thresholdRow.addView(
             thresholdLabelText,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        thresholdRow.addView(
+            presetRow,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
         thresholdRow.addView(
@@ -453,7 +633,12 @@ object DeltaFScanDialog {
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, 0, 0, gapPx)
+            setPadding(0, (2 * density).toInt(), 0, gapPx)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                showIgnoredPeaksDialog(activity, coordinator)
+            }
         }
         sentinelSection.addView(ignoreStatusText)
 
@@ -464,14 +649,134 @@ object DeltaFScanDialog {
         sentinelSection.addView(peaksContainer)
         content.addView(sentinelSection)
 
+        // ---------------- 3. 信道扫频子区（合并自原 F1「收藏夹与自动扫频」，蓝牙 SPP 亦可用） ----------------
+        val channelScanSection = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutTransition = null
+            visibility = View.GONE
+        }
+        val scanStatusText = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+            setTextColor(cyanColor)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, (4 * density).toInt(), 0, (6 * density).toInt())
+        }
+        channelScanSection.addView(scanStatusText)
+
+        // 扫描范围行：当前分组 | 全部信道 | 管理信道库
+        val scanScopeRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutTransition = null
+            setPadding(0, 0, 0, gapPx)
+        }
+        val scopeGroupBtn = Button(activity).apply {
+            text = "当前分组"
+            minHeight = compactBtnH
+            minimumHeight = compactBtnH
+            includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+            setOnClickListener { coordinator.setChannelScanScope(ChannelScanScope.CURRENT_GROUP) }
+        }
+        val scopeAllBtn = Button(activity).apply {
+            text = "全部信道"
+            minHeight = compactBtnH
+            minimumHeight = compactBtnH
+            includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+            setOnClickListener { coordinator.setChannelScanScope(ChannelScanScope.ALL_CHANNELS) }
+        }
+        val openLibraryBtn = Button(activity).apply {
+            text = "信道库(CH)"
+            minHeight = compactBtnH
+            minimumHeight = compactBtnH
+            includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+            IcomFullScreenPage.styleDarkMetalButton(this, isLightTheme)
+            setOnClickListener { ChannelLibraryDialog.show(activity, coordinator, isLightTheme) }
+        }
+        scanScopeRow.addView(scopeGroupBtn, LinearLayout.LayoutParams(0, compactBtnH, 1f).apply { marginEnd = (4 * density).toInt() })
+        scanScopeRow.addView(scopeAllBtn, LinearLayout.LayoutParams(0, compactBtnH, 1f).apply { marginEnd = (4 * density).toInt() })
+        scanScopeRow.addView(openLibraryBtn, LinearLayout.LayoutParams(0, compactBtnH, 1f))
+        channelScanSection.addView(scanScopeRow)
+
+        // 扫频操作行：开始/停止扫频 | 极速 | 快
+        val scanCtrlRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutTransition = null
+            setPadding(0, 0, 0, gapPx)
+        }
+        val scanStartBtn = Button(activity).apply {
+            text = "开始扫频"
+            minHeight = compactBtnH
+            minimumHeight = compactBtnH
+            includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+            setTypeface(typeface, Typeface.BOLD)
+            setOnClickListener { coordinator.toggleChannelLibraryScan() }
+        }
+        val speedTurboBtn = Button(activity).apply {
+            text = "极速"
+            minHeight = compactBtnH
+            minimumHeight = compactBtnH
+            includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+            setOnClickListener { coordinator.setScanSpeedPreset(ScanSpeedPreset.TURBO) }
+        }
+        val speedFastBtn = Button(activity).apply {
+            text = "快"
+            minHeight = compactBtnH
+            minimumHeight = compactBtnH
+            includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+            setOnClickListener { coordinator.setScanSpeedPreset(ScanSpeedPreset.FAST) }
+        }
+        scanCtrlRow.addView(scanStartBtn, LinearLayout.LayoutParams(0, compactBtnH, 1.45f).apply { marginEnd = (4 * density).toInt() })
+        scanCtrlRow.addView(speedTurboBtn, LinearLayout.LayoutParams(0, compactBtnH, 0.8f).apply { marginEnd = (4 * density).toInt() })
+        scanCtrlRow.addView(speedFastBtn, LinearLayout.LayoutParams(0, compactBtnH, 0.75f))
+        channelScanSection.addView(scanCtrlRow)
+
+        // 硬件 ∂F 周边快扫子入口
+        val dfSubEntryBtn = Button(activity).apply {
+            text = "硬件 ∂F 周边快扫（0x0E）"
+            minHeight = compactBtnH
+            minimumHeight = compactBtnH
+            includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, btnTextPx)
+            IcomFullScreenPage.styleDarkMetalButton(this, isLightTheme)
+            setOnClickListener {
+                show(activity, coordinator, isLightTheme, DialogMode.DF_SCAN_ONLY)
+            }
+        }
+        channelScanSection.addView(
+            dfSubEntryBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, compactBtnH).apply {
+                bottomMargin = gapPx
+            }
+        )
+
+        channelScanSection.addView(IcomFullScreenPage.buildDivider(activity, isLightTheme))
+
+        val scanListContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutTransition = null
+        }
+        channelScanSection.addView(scanListContainer)
+        content.addView(channelScanSection)
+
         val dialog = IcomFullScreenPage.createDialog(
             activity = activity,
             coordinator = coordinator,
             isLightTheme = isLightTheme,
-            title = if (mode == DialogMode.DF_SCAN_ONLY) "硬件 ∂F 周边快扫" else "频谱瀑布自动寻峰",
+            title = if (mode == DialogMode.DF_SCAN_ONLY) "硬件 ∂F 周边快扫" else "自动寻峰与扫频",
             bodyView = bodyRoot
         )
-        activeDialogRef = WeakReference(dialog)
+        if (mode == DialogMode.DF_SCAN_ONLY) {
+            activeDfDialogRef = WeakReference(dialog)
+        } else {
+            activeHubDialogRef = WeakReference(dialog)
+        }
 
         spanButtons.forEach { (s, b) ->
             IcomFullScreenPage.styleBlueSelectButton(b, s == selectedSpan, isLightTheme)
@@ -479,6 +784,27 @@ object DeltaFScanDialog {
 
         var lastRenderedHits: List<DeltaFHit>? = null
         var lastRenderedPeaks: List<SpectrumPeakSummary>? = null
+        var lastRenderedScanListKey: Any? = null
+        val scanRowRefs = mutableMapOf<String, ScanRowViews>()
+        var lastHighlightedScanRowId: String? = null
+
+        fun refreshHubSectionVisibility(s: RadioUiState) {
+            if (mode == DialogMode.PEAK_SENTINEL_ONLY) {
+                tabPeakBtn?.let { IcomFullScreenPage.styleBlueSelectButton(it, activeTab == ScanHubTab.PEAK_WATERFALL, isLightTheme) }
+                tabScanBtn?.let { IcomFullScreenPage.styleBlueSelectButton(it, activeTab == ScanHubTab.CHANNEL_SCAN, isLightTheme) }
+                val onPeak = activeTab == ScanHubTab.PEAK_WATERFALL
+                val onScan = activeTab == ScanHubTab.CHANNEL_SCAN
+                sentinelSection.visibility = if (onPeak && s.capabilities.scope) View.VISIBLE else View.GONE
+                btScopeUnavailableText.visibility = if (onPeak && !s.capabilities.scope) View.VISIBLE else View.GONE
+                channelScanSection.visibility = if (onScan) View.VISIBLE else View.GONE
+            } else {
+                sentinelSection.visibility = View.GONE
+                btScopeUnavailableText.visibility = View.GONE
+                channelScanSection.visibility = View.GONE
+            }
+        }
+        onTabChanged = { refreshHubSectionVisibility(coordinator.uiState.value) }
+        refreshHubSectionVisibility(coordinator.uiState.value)
 
         val observerJob = activity.lifecycleScope.launch {
             coordinator.uiState.collect { s ->
@@ -577,13 +903,30 @@ object DeltaFScanDialog {
                     }
                 }
 
-                // 寻峰专页才显示频谱哨兵；蓝牙 SPP 下提示仅 Wi-Fi 支持，不留假入口
-                val showSentinel = mode == DialogMode.PEAK_SENTINEL_ONLY && s.capabilities.scope
-                sentinelSection.visibility = if (showSentinel) View.VISIBLE else View.GONE
-                btScopeUnavailableText.visibility =
-                    if (mode == DialogMode.PEAK_SENTINEL_ONLY && !s.capabilities.scope) View.VISIBLE else View.GONE
+                // 根据当前页签切换「瀑布寻峰」与「信道扫频」（零动画）
+                refreshHubSectionVisibility(s)
+                val showSentinel = mode == DialogMode.PEAK_SENTINEL_ONLY && activeTab == ScanHubTab.PEAK_WATERFALL && s.capabilities.scope
                 if (showSentinel) {
-                    sentinelStatusText.text = "状态：${s.sentinelStatusText}（防爆盘：静噪关 4s 停录 / 单段上限 180s）"
+                    activeChannelScanHintText.visibility =
+                        if (s.scannerState.status != ScannerStatus.IDLE) View.VISIBLE else View.GONE
+                    val dwellSuffix = when {
+                        s.peakLockStrongest -> " · 已锁定最强峰"
+                        s.peakDwellRemainingSec > 0 ->
+                            " · 停留 ${s.peakDwellRemainingSec}s" + if (s.peakDwellPausedBySquelch) "（静噪暂停）" else ""
+                        else -> ""
+                    }
+                    sentinelStatusText.text = "状态：${s.sentinelStatusText}$dwellSuffix（静噪关 4s 停录 / 单段 180s）"
+                    peakModeProfileText.text = SpectrumPeakDetector.modeProfile(s.mode).summaryLabel()
+                    lockStrongestBtn.text = if (s.peakLockStrongest) {
+                        val lockMhz = (s.lockedPeakFrequencyHz ?: s.frequencyHz ?: 0L) / 1_000_000.0
+                        String.format(Locale.US, "已锁定最强峰 %.3f MHz（点击解除）", lockMhz)
+                    } else {
+                        "锁定最强峰（抑制自动跳向其他干扰峰）"
+                    }
+                    IcomFullScreenPage.styleCyanActionButton(lockStrongestBtn, s.peakLockStrongest, isLightTheme)
+                    dwellPresetBtns.forEach { (btn, sec) ->
+                        IcomFullScreenPage.styleBlueSelectButton(btn, s.peakDwellSeconds == sec, isLightTheme)
+                    }
                     sentinelToggleBtn.text = if (s.sentinelEnabled) "停止自动寻峰" else "开启自动寻峰"
                     IcomFullScreenPage.styleCyanActionButton(sentinelToggleBtn, s.sentinelEnabled, isLightTheme)
                     sentinelAutoJumpBtn.text = if (s.sentinelAutoJumpEnabled) "自动跳频：开" else "自动跳频：关"
@@ -591,6 +934,9 @@ object DeltaFScanDialog {
                     sentinelRecBtn.text = if (s.sentinelAutoRecordEnabled) "自动录音：开" else "自动录音：关"
                     IcomFullScreenPage.styleBlueSelectButton(sentinelRecBtn, s.sentinelAutoRecordEnabled, isLightTheme)
                     thresholdLabelText.text = buildThresholdLabel(s.peakThresholdDelta, s.currentNoiseFloor)
+                    thresholdPresetBtns.forEach { (btn, delta) ->
+                        IcomFullScreenPage.styleBlueSelectButton(btn, s.peakThresholdDelta == delta, isLightTheme)
+                    }
                     if (!draggingThresholdSeek) {
                         val expectedProgress = (s.peakThresholdDelta - SpectrumPeakDetector.MIN_THRESHOLD_DELTA)
                             .coerceIn(0, thresholdSeekBar.max)
@@ -608,7 +954,7 @@ object DeltaFScanDialog {
                         isLightTheme
                     )
                     ignoreStatusText.text = if (s.ignoredPeakCount > 0) {
-                        "已忽略 ${s.ignoredPeakCount} 个频点（剩余 ${s.ignoredPeakMaxRemainingSec}s）"
+                        "已忽略 ${s.ignoredPeakCount} 个频点（剩余 ${s.ignoredPeakMaxRemainingSec}s）· 点击查看/解除"
                     } else {
                         "暂无忽略频点"
                     }
@@ -660,19 +1006,222 @@ object DeltaFScanDialog {
                         }
                     }
                 }
+
+                // 渲染「信道扫频」子区（合并页）
+                if (mode == DialogMode.PEAK_SENTINEL_ONLY && activeTab == ScanHubTab.CHANNEL_SCAN) {
+                    val scanSt = s.scannerState
+                    val scanRunning = scanSt.status != ScannerStatus.IDLE
+                    val lib = s.channelLibrary
+                    val activeGroup = lib.activeGroup()
+                    val displayList = when (s.scanScope) {
+                        ChannelScanScope.CURRENT_GROUP -> lib.channelsInGroup(activeGroup.id)
+                        ChannelScanScope.ALL_CHANNELS -> lib.channels
+                    }
+                    val enabledCount = displayList.count { it.scanEnabled }
+                    scanStatusText.text = when (scanSt.status) {
+                        ScannerStatus.IDLE -> {
+                            val stopReason = scanSt.stopReason
+                            if (stopReason != null && stopReason != ScannerStopReason.USER_STOP) {
+                                val reasonShort = when (stopReason) {
+                                    ScannerStopReason.PTT_PRESSED -> "PTT急停"
+                                    ScannerStopReason.MANUAL_FREQ_CHANGE -> "手动改频"
+                                    ScannerStopReason.LINK_LOST -> "链路断开"
+                                    ScannerStopReason.NO_SCAN_CHANNELS -> "无勾选信道"
+                                    ScannerStopReason.TUNE_FAILED -> "调谐失败"
+                                    ScannerStopReason.USER_STOP -> "用户停止"
+                                }
+                                val detail = scanSt.stopDetail?.takeIf { it.isNotBlank() }?.let { "：$it" } ?: ""
+                                "已停（$reasonShort$detail） | 就绪 ${s.scanScope.label}（$enabledCount/${displayList.size}）"
+                            } else {
+                                "就绪：${s.scanScope.label}（已勾选 $enabledCount/${displayList.size} 条）"
+                            }
+                        }
+                        ScannerStatus.SCANNING -> "扫描中 ${scanSt.currentIndex + 1}/${scanSt.totalEnabled}：${scanSt.currentChannel?.name ?: ""}"
+                        ScannerStatus.HOLDING -> "驻留中（已应用频差/亚音，可直接 PTT）：${scanSt.currentChannel?.name ?: ""}"
+                    }
+                    scanStatusText.setTextColor(
+                        if (!scanRunning && scanSt.stopReason != null && scanSt.stopReason != ScannerStopReason.USER_STOP) {
+                            warnColor
+                        } else {
+                            secondaryColor
+                        }
+                    )
+                    IcomFullScreenPage.styleBlueSelectButton(scopeGroupBtn, s.scanScope == ChannelScanScope.CURRENT_GROUP, isLightTheme)
+                    IcomFullScreenPage.styleBlueSelectButton(scopeAllBtn, s.scanScope == ChannelScanScope.ALL_CHANNELS, isLightTheme)
+                    scanStartBtn.text = if (scanRunning) "停止扫频" else "开始扫频"
+                    IcomFullScreenPage.styleCyanActionButton(scanStartBtn, scanRunning, isLightTheme)
+                    IcomFullScreenPage.styleBlueSelectButton(speedTurboBtn, s.scanSpeedPreset == ScanSpeedPreset.TURBO, isLightTheme)
+                    IcomFullScreenPage.styleBlueSelectButton(speedFastBtn, s.scanSpeedPreset == ScanSpeedPreset.FAST, isLightTheme)
+
+                    val listKey = Triple(s.scanScope, activeGroup.id, displayList)
+                    if (lastRenderedScanListKey != listKey) {
+                        lastRenderedScanListKey = listKey
+                        scanRowRefs.clear()
+                        lastHighlightedScanRowId = null
+                        scanListContainer.removeAllViews()
+                        if (displayList.isEmpty()) {
+                            val emptyTv = TextView(activity).apply {
+                                text = "当前范围暂无信道，请点上方「信道库(CH)」新增"
+                                setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+                                setTextColor(secondaryColor)
+                                setPadding(0, (12 * density).toInt(), 0, (12 * density).toInt())
+                            }
+                            scanListContainer.addView(emptyTv)
+                        } else {
+                            displayList.forEach { ch ->
+                                val refs = buildScanCheckRow(activity, coordinator, ch, false, isLightTheme, bodyTextPx, captionTextPx, primaryColor, cyanColor, density)
+                                scanRowRefs[ch.id] = refs
+                                scanListContainer.addView(refs.row)
+                                scanListContainer.addView(IcomFullScreenPage.buildDivider(activity, isLightTheme))
+                            }
+                        }
+                    }
+                    // 原地 O(2) 高亮刷新：仅清除旧高亮并点亮新高亮，彻底消除扫频跳频全量重建 View
+                    val nextHighlightId = if (scanRunning) scanSt.currentChannel?.id else null
+                    if (nextHighlightId != lastHighlightedScanRowId) {
+                        lastHighlightedScanRowId?.let { oldId ->
+                            scanRowRefs[oldId]?.let { applyScanRowHighlight(it, false, isLightTheme, primaryColor, cyanColor) }
+                        }
+                        nextHighlightId?.let { newId ->
+                            scanRowRefs[newId]?.let { applyScanRowHighlight(it, true, isLightTheme, primaryColor, cyanColor) }
+                        }
+                        lastHighlightedScanRowId = nextHighlightId
+                    }
+                }
             }
         }
 
         dialog.setOnDismissListener {
             observerJob.cancel()
-            activeDialogRef = null
+            if (mode == DialogMode.DF_SCAN_ONLY) {
+                activeDfDialogRef = null
+            } else {
+                activeHubDialogRef = null
+            }
         }
         dialog.show()
+    }
+
+    private fun showIgnoredPeaksDialog(
+        activity: ComponentActivity,
+        coordinator: RadioSessionCoordinator
+    ) {
+        val entries = coordinator.ignoredPeakSnapshots()
+        if (entries.isEmpty()) {
+            Toast.makeText(activity, "当前没有忽略中的频点", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = entries.map { snap ->
+            String.format(Locale.US, "%.3f MHz（剩余 %ds） · 点击解除", snap.frequencyHz / 1_000_000.0, snap.remainingSec)
+        }.toTypedArray()
+        AlertDialog.Builder(activity)
+            .setTitle("已忽略频点（${entries.size}）")
+            .setItems(labels) { _, which ->
+                coordinator.unignorePeak(entries[which].frequencyHz)
+            }
+            .setNeutralButton("全部清空") { _, _ ->
+                coordinator.clearIgnoredPeaks()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
     }
 
     private fun buildThresholdLabel(delta: Int, noiseFloor: Int): String {
         val triggerLine = (noiseFloor + delta).coerceAtMost(SpectrumPeakDetector.AMPLITUDE_MAX)
         return "阈值 +$delta（底噪 $noiseFloor → 触发 $triggerLine）"
+    }
+
+    private data class ScanRowViews(
+        val row: View,
+        val checkBox: IcomCheckBoxView,
+        val nameTv: TextView,
+        val detailTv: TextView
+    )
+
+    private fun applyScanRowHighlight(
+        views: ScanRowViews,
+        highlighted: Boolean,
+        isLightTheme: Boolean,
+        primaryColor: Int,
+        cyanColor: Int
+    ) {
+        val ctx = views.row.context
+        views.row.setBackgroundResource(
+            when {
+                highlighted -> R.color.ic705_highlight_row_bg
+                isLightTheme -> R.color.ic705_light_display_bg
+                else -> R.color.ic705_display_black
+            }
+        )
+        views.checkBox.highlightedRow = highlighted
+        views.checkBox.invalidate()
+        views.nameTv.setTextColor(
+            if (highlighted) ContextCompat.getColor(ctx, R.color.ic705_highlight_row_text) else primaryColor
+        )
+        views.detailTv.setTextColor(
+            if (highlighted) ContextCompat.getColor(ctx, R.color.ic705_highlight_row_subtext) else cyanColor
+        )
+    }
+
+    private fun buildScanCheckRow(
+        activity: ComponentActivity,
+        coordinator: RadioSessionCoordinator,
+        ch: FavoriteChannel,
+        highlighted: Boolean,
+        isLightTheme: Boolean,
+        bodyTextPx: Float,
+        captionTextPx: Float,
+        primaryColor: Int,
+        cyanColor: Int,
+        density: Float
+    ): ScanRowViews {
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+            layoutTransition = null
+        }
+        val checkBox = IcomCheckBoxView(activity).apply {
+            checked = ch.scanEnabled
+            this.isLightTheme = isLightTheme
+            val size = (24 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = (8 * density).toInt() }
+            setOnClickListener {
+                coordinator.toggleFavoriteScanEnabled(ch.id, !ch.scanEnabled)
+            }
+        }
+        val infoCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            isFocusable = true
+            layoutTransition = null
+            setOnClickListener { coordinator.tuneToAppChannel(ch) }
+        }
+        val grpPrefix = coordinator.uiState.value.channelLibrary.findGroup(ch.groupId)?.name
+            ?.takeIf { coordinator.uiState.value.scanScope == ChannelScanScope.ALL_CHANNELS }
+            ?.let { "[$it] " } ?: ""
+        val nameTv = TextView(activity).apply {
+            text = "$grpPrefix${ch.name}"
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, bodyTextPx)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+        }
+        val detailTv = TextView(activity).apply {
+            text = ChannelLibraryPanelBinder.formatChannelDetail(ch)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+        }
+        infoCol.addView(nameTv)
+        infoCol.addView(detailTv)
+        row.addView(checkBox)
+        row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        return ScanRowViews(row, checkBox, nameTv, detailTv).also {
+            applyScanRowHighlight(it, highlighted, isLightTheme, primaryColor, cyanColor)
+        }
     }
 
     private fun formatFreqMhz(hz: Long?): String =

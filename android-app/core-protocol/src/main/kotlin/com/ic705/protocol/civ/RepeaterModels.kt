@@ -9,7 +9,20 @@ enum class DuplexMode(val wire: Int, val label: String) {
     DUP_PLUS(0x12, "DUP+");
 
     companion object {
-        fun fromWire(wire: Int): DuplexMode? = entries.firstOrNull { it.wire == wire }
+        /**
+         * IC-705 CI-V 0x0F:
+         * - 0x00 = Split OFF / Simplex
+         * - 0x10 = Cancel DUP (Simplex)
+         * - 0x11 = DUP-
+         * - 0x12 = DUP+
+         * Note: 0x01 (Split ON) returns null so callers do not clobber repeater duplex state.
+         */
+        fun fromWire(wire: Int): DuplexMode? = when (wire and 0xFF) {
+            0x00, 0x10 -> SIMPLEX
+            0x11 -> DUP_MINUS
+            0x12 -> DUP_PLUS
+            else -> null
+        }
     }
 }
 
@@ -120,7 +133,8 @@ data class MemoryChannelInfo(
     val toneTenthsHz: Int? = null,
     val dtcsCode: Int? = null,
     val dtcsPolarity: DtcsPolarity? = null,
-    val name: String = ""
+    val name: String = "",
+    val offsetHz: Long? = null
 )
 
 /**
@@ -143,6 +157,62 @@ object MemoryChannelParser {
         }
         if (data.size < 11) return null
 
+        // IC-705 完整 1A 00 存储信道帧通常 >= 40 字节：
+        // [0]=group, [1..2]=ch(BE BCD), [3]=select/split, [4..8]=rxFreq(5B LE BCD),
+        // [9]=mode, [10]=filter, [11]=dataMode(00/01), [12]=dup/tone(hi:0/1/2, lo:0/1/2/3),
+        // [13..15]=tone(3B), [16..18]=tsql(3B), [19..21]=dtcs(3B), [22]=dvSql, [23..25]=offset(3B LE BCD, 100Hz)
+        if (data.size >= 40 && (data[11].toInt() and 0xFF) in 0..1) {
+            val rxFreq = Frequency.decode(data, 4, 5)
+            val mode = Mode.fromWire(data[9].toInt() and 0xFF)
+            val filter = FilterSlot.fromWire(data[10].toInt() and 0xFF)
+            val dataMode = (data[11].toInt() and 0xFF) == 0x01
+            val dupTone = data[12].toInt() and 0xFF
+            val dupNibble = (dupTone ushr 4) and 0x0F
+            val toneNibble = dupTone and 0x0F
+            val duplex = when (dupNibble) {
+                0x01 -> DuplexMode.DUP_MINUS
+                0x02 -> DuplexMode.DUP_PLUS
+                else -> DuplexMode.SIMPLEX
+            }
+            val toneMode = when (toneNibble) {
+                0x01 -> ToneMode.TONE
+                0x02 -> ToneMode.TSQL
+                0x03 -> ToneMode.DTCS
+                else -> ToneMode.OFF
+            }
+            val toneTenths = RepeaterPresets.decodeToneFrequency(data, 13)
+            val tsqlTenths = RepeaterPresets.decodeToneFrequency(data, 16)
+            val dtcs = RepeaterPresets.decodeDtcs(data, 19)
+            val rawOffset = Frequency.decode(data, 23, 3)?.times(100L)
+            val offsetHz = rawOffset?.takeIf { it in 0L..50_000_000L }
+            val resolvedToneTenths = when (toneMode) {
+                ToneMode.TSQL -> tsqlTenths ?: toneTenths
+                else -> toneTenths
+            }
+            val nameStart = (data.size - 16).coerceAtLeast(26)
+            val name = data.copyOfRange(nameStart, data.size)
+                .map { b -> (b.toInt() and 0xFF).let { if (it in 0x20..0x7E) it.toChar() else ' ' } }
+                .joinToString("")
+                .trim()
+            return MemoryChannelInfo(
+                group = group,
+                channel = channel,
+                isEmpty = false,
+                rxFrequencyHz = rxFreq,
+                mode = mode,
+                filter = filter,
+                dataMode = dataMode,
+                duplex = duplex,
+                toneMode = toneMode,
+                toneTenthsHz = resolvedToneTenths,
+                dtcsCode = dtcs?.first,
+                dtcsPolarity = dtcs?.second,
+                name = name,
+                offsetHz = offsetHz
+            )
+        }
+
+        // 兼容精简版布局（<= 39 字节）
         val selectSplit = data[3].toInt() and 0xFF
         val duplex = when (selectSplit and 0x0F) {
             0x01 -> DuplexMode.DUP_MINUS
@@ -188,7 +258,8 @@ object MemoryChannelParser {
             toneTenthsHz = resolvedToneTenths,
             dtcsCode = dtcs?.first,
             dtcsPolarity = dtcs?.second,
-            name = name
+            name = name,
+            offsetHz = null
         )
     }
 }

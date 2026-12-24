@@ -9,6 +9,7 @@ import com.ic705.hardware.CustomSlotConfig
 import com.ic705.hardware.HardwarePttDispatcher
 import com.ic705.hardware.PrimaryPttConfig
 import com.ic705.protocol.civ.CivFrame
+import com.ic705.protocol.favorites.ChannelScanScope
 import com.ic705.protocol.meter.MeterId
 import com.ic705.protocol.scanner.ScanSpeedPreset
 import com.ic705.protocol.scope.SpectrumPeakDetector
@@ -64,7 +65,7 @@ class SharedPreferencesStorage(
 }
 
 data class MainModuleVisibility(
-    val showMeters: Boolean = false,
+    val showMeters: Boolean = true,
     val showScope: Boolean = true,
     val showFunctionsAndLevels: Boolean = true,
     val showTouchPtt: Boolean = true,
@@ -73,6 +74,99 @@ data class MainModuleVisibility(
     val showQuickReplay: Boolean = true,
     val showQuickVoiceSlots: Boolean = true
 )
+
+/**
+ * App 信道模式下主屏「信道名 / 接收频率」主次显示模式。
+ */
+enum class AppChannelPrimaryDisplay(val id: String, val label: String) {
+    CHANNEL_NAME("channel_name", "信道名"),
+    FREQUENCY("frequency", "接收频率");
+
+    companion object {
+        fun fromId(raw: String?): AppChannelPrimaryDisplay =
+            entries.firstOrNull { it.id == raw } ?: CHANNEL_NAME
+
+        /**
+         * 纯 JVM 格式化 App 信道主屏大字与上方小字横幅。
+         * 返回 `primaryText to bannerText`。
+         */
+        fun formatDisplay(
+            groupName: String,
+            channelName: String,
+            formattedFreq: String,
+            extraTag: String,
+            mode: AppChannelPrimaryDisplay
+        ): Pair<String, String> = when (mode) {
+            CHANNEL_NAME -> channelName to "$groupName · $formattedFreq$extraTag"
+            FREQUENCY -> formattedFreq to "$groupName · $channelName$extraTag"
+        }
+    }
+}
+
+/**
+ * 主界面 5 个独立可排序模块（零动画上移/下移，兼容 bodycam 与 generic）。
+ */
+enum class MainPanelModule(val id: String, val label: String) {
+    METERS("meters", "多用表"),
+    SCOPE("scope", "频谱瀑布图"),
+    CONTROLS("controls", "功能与电平"),
+    QUICK_SCAN_PEAK("quick_scan_peak", "快捷扫频 / 寻峰"),
+    QUICK_AUDIO_VOICE("quick_audio_voice", "快捷录音 / 语音槽");
+
+    companion object {
+        val DEFAULT_ORDER: List<MainPanelModule> = listOf(
+            METERS,
+            SCOPE,
+            CONTROLS,
+            QUICK_SCAN_PEAK,
+            QUICK_AUDIO_VOICE
+        )
+
+        fun fromId(raw: String?): MainPanelModule? =
+            entries.firstOrNull { it.id == raw?.trim() }
+
+        /** 归一化模块顺序：去重、忽略未知 ID、补齐缺失模块。 */
+        fun normalizeOrder(rawIds: List<String>): List<MainPanelModule> {
+            val result = mutableListOf<MainPanelModule>()
+            for (raw in rawIds) {
+                val mod = fromId(raw) ?: continue
+                if (mod !in result) result.add(mod)
+            }
+            for (def in DEFAULT_ORDER) {
+                if (def !in result) result.add(def)
+            }
+            return result
+        }
+
+        fun encodeOrder(order: List<MainPanelModule>): String =
+            normalizeOrder(order.map { it.id }).joinToString(",") { it.id }
+
+        fun decodeOrder(raw: String?): List<MainPanelModule> {
+            if (raw.isNullOrBlank()) return DEFAULT_ORDER
+            return normalizeOrder(raw.split(","))
+        }
+
+        fun moveUp(order: List<MainPanelModule>, module: MainPanelModule): List<MainPanelModule> {
+            val list = normalizeOrder(order.map { it.id }).toMutableList()
+            val idx = list.indexOf(module)
+            if (idx <= 0) return list
+            val tmp = list[idx - 1]
+            list[idx - 1] = list[idx]
+            list[idx] = tmp
+            return list
+        }
+
+        fun moveDown(order: List<MainPanelModule>, module: MainPanelModule): List<MainPanelModule> {
+            val list = normalizeOrder(order.map { it.id }).toMutableList()
+            val idx = list.indexOf(module)
+            if (idx < 0 || idx >= list.lastIndex) return list
+            val tmp = list[idx + 1]
+            list[idx + 1] = list[idx]
+            list[idx] = tmp
+            return list
+        }
+    }
+}
 
 data class ControlsItemVisibility(
     val showPre: Boolean = true,
@@ -121,6 +215,46 @@ data class WifiConnectionPrefs(
             .removePrefix("0X")
         val value = cleaned.toIntOrNull(16) ?: return null
         return value.takeIf { it in 0x01..0xDF }
+    }
+}
+
+sealed interface WifiSettingsValidationResult {
+    data class Valid(val prefs: WifiConnectionPrefs) : WifiSettingsValidationResult
+    data class Invalid(val message: String) : WifiSettingsValidationResult
+}
+
+object WifiSettingsValidator {
+    fun validate(
+        hostRaw: String,
+        portRaw: String,
+        userRaw: String,
+        passwordRaw: String,
+        civAddressRaw: String
+    ): WifiSettingsValidationResult {
+        val host = hostRaw.trim()
+        if (host.isEmpty()) {
+            return WifiSettingsValidationResult.Invalid("请填写电台 IP")
+        }
+        val port = portRaw.trim().toIntOrNull()
+        if (port == null || port !in 1..65535) {
+            return WifiSettingsValidationResult.Invalid("UDP 端口无效")
+        }
+        val user = userRaw.trim()
+        if (user.isEmpty()) {
+            return WifiSettingsValidationResult.Invalid("请填写 Wi-Fi 用户名（不可为空）")
+        }
+        val civHex = civAddressRaw.trim().ifEmpty { "A4" }.uppercase()
+        val prefs = WifiConnectionPrefs(
+            host = host,
+            port = port,
+            user = user,
+            password = passwordRaw,
+            civAddressHex = civHex
+        )
+        if (prefs.parsedCivAddressOrNull() == null) {
+            return WifiSettingsValidationResult.Invalid("CI-V 地址格式无效（需 01~DF 十六进制）")
+        }
+        return WifiSettingsValidationResult.Valid(prefs)
     }
 }
 
@@ -231,6 +365,13 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         storage.putBoolean(KEY_SHOW_QUICK_VOICE_SLOTS, visibility.showQuickVoiceSlots)
     }
 
+    fun loadMainModuleOrder(): List<MainPanelModule> =
+        MainPanelModule.decodeOrder(storage.getString(KEY_MAIN_MODULE_ORDER, null))
+
+    fun saveMainModuleOrder(order: List<MainPanelModule>) {
+        storage.putString(KEY_MAIN_MODULE_ORDER, MainPanelModule.encodeOrder(order))
+    }
+
     fun loadWifiPrefs(): WifiConnectionPrefs = WifiConnectionPrefs(
         host = storage.getString(KEY_HOST, "") ?: "",
         port = storage.getInt(KEY_PORT, 50001),
@@ -241,9 +382,9 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
     )
 
     fun saveWifiPrefs(prefs: WifiConnectionPrefs) {
-        storage.putString(KEY_HOST, prefs.host)
+        storage.putString(KEY_HOST, prefs.host.trim())
         storage.putInt(KEY_PORT, prefs.port)
-        storage.putString(KEY_USER, prefs.user)
+        storage.putString(KEY_USER, prefs.user.trim())
         storage.putString(KEY_PASSWORD, prefs.password)
         storage.putString(KEY_CIV_ADDR, prefs.civAddressHex.trim().uppercase())
     }
@@ -279,7 +420,7 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
     }
 
     fun loadMicPrewarmEnabled(): Boolean =
-        storage.getBoolean(KEY_MIC_PREWARM, false)
+        storage.getBoolean(KEY_MIC_PREWARM, true)
 
     fun saveMicPrewarmEnabled(enabled: Boolean) {
         storage.putBoolean(KEY_MIC_PREWARM, enabled)
@@ -304,6 +445,20 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         storage.putBoolean(KEY_SENTINEL_AUTO_JUMP, enabled)
     }
 
+    fun loadSentinelAutoRecordEnabled(): Boolean =
+        storage.getBoolean(KEY_SENTINEL_AUTO_RECORD, false)
+
+    fun saveSentinelAutoRecordEnabled(enabled: Boolean) {
+        storage.putBoolean(KEY_SENTINEL_AUTO_RECORD, enabled)
+    }
+
+    fun loadAppChannelPrimaryDisplay(): AppChannelPrimaryDisplay =
+        AppChannelPrimaryDisplay.fromId(storage.getString(KEY_APP_CHANNEL_PRIMARY_DISPLAY, null))
+
+    fun saveAppChannelPrimaryDisplay(mode: AppChannelPrimaryDisplay) {
+        storage.putString(KEY_APP_CHANNEL_PRIMARY_DISPLAY, mode.id)
+    }
+
     fun loadPeakWindowStrategy(): PeakWindowStrategy =
         PeakWindowStrategy.fromId(storage.getString(KEY_PEAK_WINDOW_STRATEGY, null))
 
@@ -311,8 +466,21 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         storage.putString(KEY_PEAK_WINDOW_STRATEGY, strategy.id)
     }
 
-    fun loadTxMeterPrefs(): TxMeterPrefs {
-        val count = if (storage.getInt(KEY_TX_METER_COUNT, 2) == 3) 3 else 2
+    fun loadPeakDwellSeconds(): Int =
+        storage.getInt(KEY_PEAK_DWELL_SECONDS, DEFAULT_PEAK_DWELL_SECONDS)
+            .coerceIn(MIN_PEAK_DWELL_SECONDS, MAX_PEAK_DWELL_SECONDS)
+
+    fun savePeakDwellSeconds(seconds: Int) {
+        storage.putInt(
+            KEY_PEAK_DWELL_SECONDS,
+            seconds.coerceIn(MIN_PEAK_DWELL_SECONDS, MAX_PEAK_DWELL_SECONDS)
+        )
+    }
+
+    fun loadTxMeterPrefs(minCount: Int = 2, maxCount: Int = 3): TxMeterPrefs {
+        val lo = minCount.coerceAtLeast(1)
+        val hi = maxCount.coerceIn(lo, ALLOWED_TX_METERS.size)
+        val count = storage.getInt(KEY_TX_METER_COUNT, hi).coerceIn(lo, hi)
         val raw = storage.getString(KEY_TX_METER_IDS, null).orEmpty()
         val parsed = raw.split(',')
             .mapNotNull { token -> ALLOWED_TX_METERS.firstOrNull { it.name == token.trim() } }
@@ -325,8 +493,10 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         return TxMeterPrefs(count = count, selectedIds = parsed.take(count))
     }
 
-    fun saveTxMeterPrefs(prefs: TxMeterPrefs) {
-        val count = if (prefs.count == 3) 3 else 2
+    fun saveTxMeterPrefs(prefs: TxMeterPrefs, minCount: Int = 2, maxCount: Int = 3) {
+        val lo = minCount.coerceAtLeast(1)
+        val hi = maxCount.coerceIn(lo, ALLOWED_TX_METERS.size)
+        val count = prefs.count.coerceIn(lo, hi)
         val normalized = prefs.selectedIds
             .filter { it in ALLOWED_TX_METERS }
             .distinct()
@@ -496,6 +666,13 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
 
     fun saveScanSpeedPreset(preset: ScanSpeedPreset) {
         storage.putString(KEY_FAVORITE_SCAN_SPEED, preset.id)
+    }
+
+    fun loadChannelScanScope(): ChannelScanScope =
+        ChannelScanScope.fromId(storage.getString(KEY_CHANNEL_SCAN_SCOPE, null))
+
+    fun saveChannelScanScope(scope: ChannelScanScope) {
+        storage.putString(KEY_CHANNEL_SCAN_SCOPE, scope.id)
     }
 
     fun loadTxAudioSlots(): List<TxAudioSlotConfig> {
@@ -719,9 +896,17 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         private const val KEY_TX_AUDIO_SLOT_PREFIX = "tx_audio_slot_"
         private const val KEY_TX_AUDIO_SLOTS_MIGRATED = "tx_audio_slots_migrated"
         private const val KEY_FAVORITE_SCAN_SPEED = "favorite_scan_speed"
+        private const val KEY_CHANNEL_SCAN_SCOPE = "channel_scan_scope"
         private const val KEY_PEAK_THRESHOLD_DELTA = "peak_threshold_delta"
         private const val KEY_SENTINEL_AUTO_JUMP = "sentinel_auto_jump_enabled"
+        private const val KEY_SENTINEL_AUTO_RECORD = "sentinel_auto_record_enabled"
+        private const val KEY_APP_CHANNEL_PRIMARY_DISPLAY = "app_channel_primary_display"
         private const val KEY_PEAK_WINDOW_STRATEGY = "peak_window_strategy"
+        private const val KEY_PEAK_DWELL_SECONDS = "peak_dwell_seconds"
+        const val DEFAULT_PEAK_DWELL_SECONDS = 0
+        const val MIN_PEAK_DWELL_SECONDS = 0
+        const val MAX_PEAK_DWELL_SECONDS = 60
+        val PEAK_DWELL_PRESET_SECONDS: List<Int> = listOf(0, 3, 5, 10, 15, 30)
         private const val KEY_SWR_BASELINE_RAW = "swr_baseline_curve_raw"
         private const val KEY_TX_TAIL_ENABLED = "tx_tail_enabled"
         private const val KEY_TX_TAIL_MODE = "tx_tail_mode"
@@ -742,6 +927,7 @@ class AppSettingsStore(private val storage: KeyValueStorage) {
         private const val KEY_TX_TAIL_LOCAL_URI = "tx_tail_local_uri"
         private const val KEY_TX_TAIL_LOCAL_NAME = "tx_tail_local_name"
         private const val KEY_TX_TAIL_RX_DECODE = "tx_tail_rx_decode_enabled"
+        private const val KEY_MAIN_MODULE_ORDER = "main_module_order"
         const val TX_AUDIO_SLOT_COUNT = 6
 
         fun stripFileExtension(rawName: String): String {

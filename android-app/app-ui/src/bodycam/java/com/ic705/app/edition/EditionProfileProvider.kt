@@ -150,7 +150,7 @@ internal object BodycamEditionProfile : AppEditionProfile {
 
     override val layoutPolicy: EditionLayoutPolicy = object : EditionLayoutPolicy {
         override val defaultModuleVisibility: MainModuleVisibility = MainModuleVisibility(
-            showMeters = false,
+            showMeters = true,
             showScope = true,
             showFunctionsAndLevels = true
         )

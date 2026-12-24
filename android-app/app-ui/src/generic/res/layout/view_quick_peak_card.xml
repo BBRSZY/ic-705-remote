@@ -97,8 +97,8 @@
             android:focusable="true"
             android:gravity="center"
             android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp">
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
 
             <TextView
                 android:id="@+id/quickPeakSentinelLabel"
@@ -114,7 +114,7 @@
                 android:textSize="@dimen/ic705_quick_btn_text_size"
                 android:textStyle="bold"
                 app:autoSizeMaxTextSize="12sp"
-                app:autoSizeMinTextSize="10sp"
+                app:autoSizeMinTextSize="9sp"
                 app:autoSizeStepGranularity="1sp"
                 app:autoSizeTextType="uniform" />
         </LinearLayout>
@@ -130,8 +130,8 @@
             android:focusable="true"
             android:gravity="center"
             android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp">
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
 
             <TextView
                 android:id="@+id/quickPeakAutoJumpLabel"
@@ -147,7 +147,40 @@
                 android:textSize="@dimen/ic705_quick_btn_text_size"
                 android:textStyle="bold"
                 app:autoSizeMaxTextSize="12sp"
-                app:autoSizeMinTextSize="10sp"
+                app:autoSizeMinTextSize="9sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickPeakLockButton"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ic705_quick_btn_height"
+            android:layout_marginStart="@dimen/ic705_row_gap"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tile_glass"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp">
+
+            <TextView
+                android:id="@+id/quickPeakLockLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/quick_peak_btn_lock_off"
+                android:textColor="@color/ic705_text_primary"
+                android:textSize="@dimen/ic705_quick_btn_text_size"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="12sp"
+                app:autoSizeMinTextSize="9sp"
                 app:autoSizeStepGranularity="1sp"
                 app:autoSizeTextType="uniform" />
         </LinearLayout>

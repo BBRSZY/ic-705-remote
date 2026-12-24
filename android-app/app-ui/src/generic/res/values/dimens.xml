@@ -43,8 +43,9 @@
     <dimen name="ic705_set_quick_connect_height">52dp</dimen>
     <dimen name="ic705_set_row_min_height">60dp</dimen>
 
-    <!-- 多用表/S 表高度 +25%（RX 32dp→40dp、TX 2项 32dp→40dp）+ RX 刻度占比增强 + 频谱左键缩窄 1/3 -->
+    <!-- 多用表/S 表高度缩放：窗口高度较 40dp×1.25 基准再增至约 62.4dp（3 行约 20.8dp/行，兼容 6 项不裁切）；S 表保持原比例居中 -->
     <item name="ic705_meter_text_scale" format="float" type="dimen">1.25</item>
+    <item name="ic705_meter_window_height_scale" format="float" type="dimen">1.56</item>
     <item name="ic705_meter_rx_fill_boost" format="float" type="dimen">1.12</item>
     <item name="ic705_scope_controls_weight" format="float" type="dimen">1.25</item>
 </resources>

@@ -1700,4 +1700,26 @@ class RadioSessionCoordinatorTest {
             assertEquals(com.ic705.audio.TxAudioSourceKind.MIC, coordinator.uiState.value.txAudioSourceMode)
         }
     }
+
+    @Test
+    fun stepMemoryChannelWrapsAcrossCh00ToCh99() = runTest {
+        withCoordinator { coordinator, scope ->
+            assertEquals(1, coordinator.uiState.value.memoryChannel)
+            coordinator.stepMemoryChannel(-1)
+            scope.runCurrent()
+            assertEquals(0, coordinator.uiState.value.memoryChannel)
+
+            coordinator.stepMemoryChannel(-1)
+            scope.runCurrent()
+            assertEquals(99, coordinator.uiState.value.memoryChannel)
+
+            coordinator.stepMemoryChannel(1)
+            scope.runCurrent()
+            assertEquals(0, coordinator.uiState.value.memoryChannel)
+
+            coordinator.stepMemoryChannel(1)
+            scope.runCurrent()
+            assertEquals(1, coordinator.uiState.value.memoryChannel)
+        }
+    }
 }

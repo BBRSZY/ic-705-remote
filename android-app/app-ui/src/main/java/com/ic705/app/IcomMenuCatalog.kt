@@ -8,7 +8,7 @@ package com.ic705.app
  */
 enum class IcomMenuTarget {
     PEAK_SENTINEL,
-    FAVORITE_SCAN,
+    CHANNEL_LIBRARY,
     SWR_SWEEP,
     VOICE_REPLAY,
     SUBPAGE_TX_TAIL,
@@ -39,8 +39,8 @@ data class IcomMenuPage(
 object IcomMenuCatalog {
     val defaultItems: List<IcomMenuItem> = listOf(
         // Page 1 (bodycam 2×3 = 6 slots)
-        IcomMenuItem("peak", "频谱寻峰", "PEAK", "ic_icom_menu_peak", IcomMenuTarget.PEAK_SENTINEL, requiresWifiHint = true),
-        IcomMenuItem("scan", "收藏扫频", "SCAN", "ic_icom_menu_scan", IcomMenuTarget.FAVORITE_SCAN),
+        IcomMenuItem("peak", "自动寻峰", "PEAK", "ic_icom_menu_peak", IcomMenuTarget.PEAK_SENTINEL),
+        IcomMenuItem("channels", "信道库", "CH", "ic_icom_menu_channels", IcomMenuTarget.CHANNEL_LIBRARY),
         IcomMenuItem("swr", "驻波检测", "SWR", "ic_icom_menu_swr", IcomMenuTarget.SWR_SWEEP),
         IcomMenuItem("record", "录音回放", "RECORD", "ic_icom_menu_record", IcomMenuTarget.VOICE_REPLAY),
         IcomMenuItem("mdc", "尾音信令", "MDC", "ic_icom_menu_mdc", IcomMenuTarget.SUBPAGE_TX_TAIL, requiresWifiHint = true),

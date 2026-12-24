@@ -38,6 +38,9 @@ internal object GenericEditionProfile : AppEditionProfile {
         override val defaultScopeFps: Int = 20
         override val twoRowSideBySideQuickModules: Boolean = true
         override val compactCenteredMenuGrid: Boolean = false
+        override val txMeterMinCount: Int = 1
+        override val txMeterMaxCount: Int = 6
+        override val useTwoColumnTxMeterGrid: Boolean = true
 
         override fun applyWindowInsets(activity: Activity, rootView: View) {
             GenericWindowInsetsHelper.apply(activity, rootView)

@@ -27,6 +27,7 @@
     <color name="ic705_badge_inactive_text">#FF5A6068</color>
 
     <color name="ic705_warn">#FFE07818</color>
+    <color name="ic705_rtt_warn">#FFF5C518</color>
     <color name="ic705_danger">#FFE81020</color>
     <color name="ic705_ok">#FF34D058</color>
 
@@ -53,6 +54,7 @@
     <color name="ic705_light_text_secondary">#FF1E293B</color>
     <color name="ic705_light_text_muted">#FF475569</color>
     <color name="ic705_light_connected_green">#FF0D7A3A</color>
+    <color name="ic705_light_rtt_warn">#FFB45309</color>
     <color name="ic705_light_btn_top">#FFF8FAFC</color>
     <color name="ic705_light_btn_bot">#FFE2E8F0</color>
     <color name="ic705_light_btn_border">#FF94A3B8</color>

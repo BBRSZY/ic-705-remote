@@ -1,12 +1,14 @@
 package com.ic705.app
 
 import android.content.Context
+import com.ic705.protocol.favorites.ChannelLibrary
+import com.ic705.protocol.favorites.ChannelLibraryJson
 import com.ic705.protocol.favorites.FavoriteChannel
-import com.ic705.protocol.favorites.FavoriteChannelJson
 import java.io.File
 
 /**
- * 本地收藏夹私有文件存储（`filesDir/favorite_channels.json`），独立于 IC-705 机身存储。
+ * App 内置中继/信道库（兼容旧版收藏夹）私有文件存储（`filesDir/favorite_channels.json`），
+ * 完全独立于 IC-705 机内 MEMO 存储。
  */
 class FavoriteChannelsStore(private val filesDir: File) {
 
@@ -14,17 +16,17 @@ class FavoriteChannelsStore(private val filesDir: File) {
     private val storeFile = File(filesDir, FILE_NAME)
     private val tempFile = File(filesDir, "$FILE_NAME.tmp")
 
-    fun load(): List<FavoriteChannel> = synchronized(lock) {
-        if (!storeFile.exists()) return emptyList()
+    fun loadLibrary(): ChannelLibrary = synchronized(lock) {
+        if (!storeFile.exists()) return ChannelLibrary()
         return runCatching {
-            FavoriteChannelJson.decodeList(storeFile.readText(Charsets.UTF_8))
-        }.getOrDefault(emptyList())
+            ChannelLibraryJson.decode(storeFile.readText(Charsets.UTF_8))
+        }.getOrDefault(ChannelLibrary())
     }
 
-    fun save(channels: List<FavoriteChannel>) {
+    fun saveLibrary(library: ChannelLibrary) {
         synchronized(lock) {
             filesDir.mkdirs()
-            val json = FavoriteChannelJson.encodeList(channels)
+            val json = ChannelLibraryJson.encode(library)
             tempFile.writeText(json, Charsets.UTF_8)
             if (storeFile.exists()) {
                 storeFile.delete()
@@ -33,6 +35,15 @@ class FavoriteChannelsStore(private val filesDir: File) {
                 storeFile.writeText(json, Charsets.UTF_8)
                 tempFile.delete()
             }
+        }
+    }
+
+    fun load(): List<FavoriteChannel> = loadLibrary().channels
+
+    fun save(channels: List<FavoriteChannel>) {
+        synchronized(lock) {
+            val current = loadLibrary()
+            saveLibrary(current.copy(channels = channels).normalized())
         }
     }
 

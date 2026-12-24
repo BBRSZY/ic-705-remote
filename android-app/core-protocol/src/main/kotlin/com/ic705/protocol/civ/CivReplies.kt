@@ -142,15 +142,28 @@ object CivReplies {
 
     // ---- 阶段 8A：中继与只读存储信道回帧 ----
 
-    /** 0x0F 回帧：Simplex / DUP- / DUP+（忽略 0x01 SPLIT 标志或由调用方区分）。 */
+    /** 0x0F 回帧：Simplex(0x00/0x10) / DUP-(0x11) / DUP+(0x12)；0x01 SPLIT ON 返回 null。 */
     fun duplex(frame: CivFrame): DuplexMode? {
         if (frame.command != 0x0F || frame.data.isEmpty()) return null
         return DuplexMode.fromWire(frame.data[0].toInt() and 0xFF)
     }
 
-    /** 0x0C / 0x0D 回帧：频差偏移量 (Hz)。 */
+    /**
+     * 0x0C / 0x0D 回帧：频差偏移量 (Hz)。
+     * 兼容 IC-705 标准 3 字节小端 BCD（100 Hz 单位）以及旧版/扩展 5 字节小端 BCD（1 Hz 单位）。
+     */
     fun offsetFrequency(frame: CivFrame): Long? {
         if (frame.command != 0x0C && frame.command != 0x0D) return null
+        return when (frame.data.size) {
+            3 -> Frequency.decode(frame.data, 0, 3)?.times(100L)
+            5 -> Frequency.decode(frame.data, 0, 5)
+            else -> if (frame.data.size > 5) Frequency.decode(frame.data, 0, 5) else null
+        }
+    }
+
+    /** 0x1C 0x03 回帧：实际发射频率（5 字节小端 BCD，Hz）。 */
+    fun txFrequency(frame: CivFrame): Long? {
+        if (frame.command != 0x1C || frame.subCommand != 0x03) return null
         if (frame.data.size < 5) return null
         return Frequency.decode(frame.data, 0, 5)
     }

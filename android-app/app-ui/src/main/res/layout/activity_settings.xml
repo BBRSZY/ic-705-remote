@@ -527,6 +527,31 @@
                         android:text="意外断链自动重连（Wi-Fi / 蓝牙）"
                         android:textColor="@color/ic705_text_primary"
                         android:textSize="@dimen/ic705_body_text_size" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/saveWifiPrefsButton"
+                            style="@style/Ic705ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="保存" />
+
+                        <Button
+                            android:id="@+id/saveAndConnectWifiButton"
+                            style="@style/Ic705ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_icom_blue"
+                            android:text="保存并连接" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>

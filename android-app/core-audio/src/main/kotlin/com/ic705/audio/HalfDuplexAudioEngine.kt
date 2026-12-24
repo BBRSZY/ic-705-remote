@@ -21,6 +21,11 @@ data class QsoRecordingState(
     val durationMs: Long = 0L
 )
 
+data class ReplayProgressState(
+    val elapsedMs: Long = 0L,
+    val totalMs: Long = 0L
+)
+
 /**
  * 阶段 4 半双工双向语音引擎。
  *
@@ -118,6 +123,9 @@ class HalfDuplexAudioEngine(
 
     private val _recordingState = MutableStateFlow(QsoRecordingState())
     val recordingState: StateFlow<QsoRecordingState> = _recordingState.asStateFlow()
+
+    private val _replayProgress = MutableStateFlow(ReplayProgressState())
+    val replayProgress: StateFlow<ReplayProgressState> = _replayProgress.asStateFlow()
 
     @Volatile
     private var txSourceKind: TxAudioSourceKind = TxAudioSourceKind.MIC
@@ -392,6 +400,8 @@ class HalfDuplexAudioEngine(
 
     fun snapshotRecentPcm(seconds: Int): ByteArray = ringBuffer.snapshotLastSeconds(seconds)
 
+    fun ringBufferAvailableSeconds(): Int = ringBuffer.availableSeconds()
+
     fun startQsoRecording(outputFile: File): Boolean {
         synchronized(stateLock) {
             if (!running) return false
@@ -435,18 +445,28 @@ class HalfDuplexAudioEngine(
             rxBuffer.clear()
             activeSink.unmute()
         }
+        val bytesPerSec = (AudioConfig.SAMPLE_RATE_HZ * AudioConfig.CHANNELS * AudioConfig.BYTES_PER_SAMPLE).toLong()
+        val totalMs = if (bytesPerSec > 0L) (pcm.size.toLong() * 1000L) / bytesPerSec else 0L
+        _replayProgress.value = ReplayProgressState(elapsedMs = 0L, totalMs = totalMs)
         val thread = Thread({
             setAudioThreadPriority()
             var offset = 0
+            var lastEmitMs = 0L
             try {
                 while (running && replayActive && replayController.isPlaying(token) && offset < pcm.size) {
                     val len = minOf(AudioConfig.FRAME_BYTES, pcm.size - offset)
                     val chunk = if (offset == 0 && len == pcm.size) pcm else pcm.copyOfRange(offset, offset + len)
                     activeSink.write(chunk)
                     offset += len
+                    val elapsedMs = if (bytesPerSec > 0L) (offset.toLong() * 1000L) / bytesPerSec else 0L
+                    if (elapsedMs - lastEmitMs >= 200L || offset >= pcm.size) {
+                        lastEmitMs = elapsedMs
+                        _replayProgress.value = ReplayProgressState(elapsedMs = elapsedMs, totalMs = totalMs)
+                    }
                 }
             } finally {
                 replayActive = false
+                _replayProgress.value = ReplayProgressState()
                 replayController.finishReplay(token)
             }
         }, "ic705-audio-replay")

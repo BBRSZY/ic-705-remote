@@ -29,18 +29,26 @@ class MeterBarView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private data class STick(val norm: Float, val label: String, val isRed: Boolean)
-    private data class TxMeterSpec(val id: MeterId, val label: String, val useBlue: Boolean)
+    private data class TxMeterSpec(
+        val id: MeterId,
+        val label: String,
+        val useBlue: Boolean,
+        val labelColon: String = "$label:"
+    )
 
     private var isTx: Boolean = false
     private var isLightTheme: Boolean = false
+    private var maxTxMeters: Int = 3
+    private var twoColumnGridFor3Plus: Boolean = false
     private var readings: Map<MeterId, MeterReading> = emptyMap()
-    private val activeTxSpecs = ArrayList<TxMeterSpec>(3).apply {
+    private val activeTxSpecs = ArrayList<TxMeterSpec>(6).apply {
         add(TX_SPECS[0]) // PO
         add(TX_SPECS[3]) // SWR
     }
 
     private val density = resources.displayMetrics.density
     private val textScale: Float = readFloatDimen(R.dimen.ic705_meter_text_scale, 1.0f).coerceIn(0.8f, 1.8f)
+    private val windowHeightScale: Float = readFloatDimen(R.dimen.ic705_meter_window_height_scale, 1.0f).coerceIn(1.0f, 2.0f)
     private val rxFillBoost: Float = readFloatDimen(R.dimen.ic705_meter_rx_fill_boost, 1.0f).coerceIn(1.0f, 1.25f)
 
     private val trackPaint = Paint().apply {
@@ -111,6 +119,23 @@ class MeterBarView @JvmOverloads constructor(
         lowPerformanceMode = enabled
     }
 
+    /**
+     * 设置发射多用表容量与分段多列布局策略（由 EditionLayoutPolicy 注入）。
+     * bodycam 维持 (3, false) 单列；generic 使用 (6, true)：1–3 单列 / 4 项 2×2 / 5–6 项 3×2。
+     */
+    fun setTxLayoutPolicy(maxTxMeters: Int, twoColumnGridFor3Plus: Boolean) {
+        val clampedMax = maxTxMeters.coerceIn(1, TX_SPECS.size)
+        if (this.maxTxMeters == clampedMax && this.twoColumnGridFor3Plus == twoColumnGridFor3Plus) {
+            return
+        }
+        this.maxTxMeters = clampedMax
+        this.twoColumnGridFor3Plus = twoColumnGridFor3Plus
+        if (isTx) requestLayout()
+        if (visibility == VISIBLE && isAttachedToWindow) {
+            invalidate()
+        }
+    }
+
     fun setTxMeterSelection(selectedIds: List<MeterId>) {
         if (activeTxSpecs.size == selectedIds.size &&
             activeTxSpecs.indices.all { idx -> activeTxSpecs[idx].id == selectedIds[idx] }
@@ -119,7 +144,7 @@ class MeterBarView @JvmOverloads constructor(
         }
         activeTxSpecs.clear()
         for (id in selectedIds) {
-            if (activeTxSpecs.size >= 3) break
+            if (activeTxSpecs.size >= maxTxMeters) break
             val spec = TX_SPECS.firstOrNull { it.id == id }
             if (spec != null && spec !in activeTxSpecs) {
                 activeTxSpecs.add(spec)
@@ -127,7 +152,7 @@ class MeterBarView @JvmOverloads constructor(
         }
         if (activeTxSpecs.isEmpty()) {
             activeTxSpecs.add(TX_SPECS[0])
-            activeTxSpecs.add(TX_SPECS[3])
+            if (maxTxMeters >= 2) activeTxSpecs.add(TX_SPECS[3])
         }
         if (isTx) requestLayout()
         if (visibility == VISIBLE && isAttachedToWindow) {
@@ -168,11 +193,20 @@ class MeterBarView @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val desiredHeight = if (isTx) {
-            val count = activeTxSpecs.size.coerceIn(1, 3)
-            (count * TX_ROW_HEIGHT_DP * METER_SCALE * textScale * density).roundToInt()
+        val naturalRxH = RX_HEIGHT_DP * METER_SCALE * textScale * density
+        val desiredHeight = if (windowHeightScale > 1.01f) {
+            // generic 等高窗口模式：RX 与 TX(1..6) 严格等高（约 62.4dp），消除 RX↔TX 切换跳动
+            (naturalRxH * windowHeightScale).roundToInt()
+        } else if (isTx) {
+            val count = activeTxSpecs.size.coerceIn(1, maxTxMeters)
+            val rows = when {
+                twoColumnGridFor3Plus && count >= 5 -> 3
+                twoColumnGridFor3Plus && count == 4 -> 2
+                else -> count
+            }
+            (rows * TX_ROW_HEIGHT_DP * METER_SCALE * textScale * density).roundToInt()
         } else {
-            (RX_HEIGHT_DP * METER_SCALE * textScale * density).roundToInt()
+            naturalRxH.roundToInt()
         }
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val resolvedH = resolveSize(desiredHeight, heightMeasureSpec)
@@ -185,9 +219,35 @@ class MeterBarView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         if (!isTx) {
-            drawSingleSMeter(canvas, w, h)
+            val naturalRxH = RX_HEIGHT_DP * METER_SCALE * textScale * density
+            if (windowHeightScale > 1.01f && h > naturalRxH + 0.5f) {
+                val offsetY = (h - naturalRxH) * 0.5f
+                canvas.save()
+                canvas.translate(0f, offsetY)
+                drawSingleSMeter(canvas, w, naturalRxH)
+                canvas.restore()
+            } else {
+                drawSingleSMeter(canvas, w, h)
+            }
+        } else if (twoColumnGridFor3Plus && activeTxSpecs.size >= 4) {
+            val rows = if (activeTxSpecs.size >= 5) 3 else 2
+            drawTxMetersMultiCol(canvas, w, h, rows)
         } else {
-            drawTxMetersGrid(canvas, w, h)
+            val count = activeTxSpecs.size.coerceIn(1, maxTxMeters)
+            val targetH = if (windowHeightScale > 1.01f && count <= 2) {
+                val naturalSingleH = (count * 26f * METER_SCALE * textScale * density)
+                if (naturalSingleH < h - 0.5f) naturalSingleH else h
+            } else {
+                h
+            }
+            if (targetH < h - 0.5f) {
+                canvas.save()
+                canvas.translate(0f, (h - targetH) * 0.5f)
+                drawTxMetersGrid(canvas, w, targetH)
+                canvas.restore()
+            } else {
+                drawTxMetersGrid(canvas, w, h)
+            }
         }
     }
 
@@ -292,7 +352,7 @@ class MeterBarView @JvmOverloads constructor(
     }
 
     private fun drawTxMetersGrid(canvas: Canvas, w: Float, h: Float) {
-        val count = activeTxSpecs.size.coerceIn(1, 3)
+        val count = activeTxSpecs.size.coerceIn(1, maxTxMeters)
         val d = density * METER_SCALE * textScale
         labelPaint.textSize = density * LABEL_TEXT_DP * METER_SCALE * textScale
         summaryLabelPaint.textSize = density * SUMMARY_TEXT_DP * METER_SCALE * textScale
@@ -402,7 +462,7 @@ class MeterBarView @JvmOverloads constructor(
                 else -> silverColor
             }
             summaryLabelPaint.textAlign = Paint.Align.LEFT
-            canvas.drawText("${spec.label}:", boxLeft + boxPad, textBaseline, summaryLabelPaint)
+            canvas.drawText(spec.labelColon, boxLeft + boxPad, textBaseline, summaryLabelPaint)
 
             val valText = if (r == null) "--" else MeterCalibration.formatValue(spec.id, raw)
             summaryValuePaint.color = when {
@@ -413,6 +473,135 @@ class MeterBarView @JvmOverloads constructor(
             }
             summaryValuePaint.textAlign = Paint.Align.RIGHT
             canvas.drawText(valText, w - boxPad, textBaseline, summaryValuePaint)
+        }
+    }
+
+    /**
+     * 通用端分段多列发射多用表网格：
+     * - 4 项：2×2（两行两列，rowH ≈ 31.2dp）；
+     * - 5–6 项：3×2（三行两列，rowH ≈ 20.8dp；5 项时第 3 行左下角半宽、右下留空，5↔6 切换不跳动）。
+     * 全程复用预分配 Paint / RectF / 字符串常量，零新对象分配。
+     */
+    private fun drawTxMetersMultiCol(canvas: Canvas, w: Float, h: Float, rows: Int) {
+        val count = activeTxSpecs.size.coerceIn(4, 6)
+        val d = density * METER_SCALE * textScale
+        val rowH = h / rows
+        val colGap = d * 8f
+        val cellW = ((w - colGap) * 0.5f).coerceAtLeast(d * 40f)
+
+        val cellTextSize = (rowH * 0.48f).coerceAtMost(d * 10.5f)
+        summaryLabelPaint.textSize = cellTextSize
+        summaryValuePaint.textSize = cellTextSize
+
+        val textColor = if (isLightTheme) COLOR_LIGHT_TEXT else COLOR_PURE_WHITE
+        val silverColor = if (isLightTheme) COLOR_LIGHT_SILVER else COLOR_SILVER
+        val mutedColor = if (isLightTheme) COLOR_LIGHT_MUTED else COLOR_MUTED
+        val blueColor = if (isLightTheme) COLOR_LIGHT_BLUE else COLOR_BLUE
+        val orangeColor = if (isLightTheme) COLOR_LIGHT_ORANGE else COLOR_ORANGE
+        val redColor = COLOR_RED
+        val baseLineColor = if (isLightTheme) COLOR_LIGHT_MUTED else COLOR_BASE_LINE
+        trackPaint.color = if (isLightTheme) COLOR_LIGHT_TRACK else COLOR_TRACK
+
+        // 中缝 1dp 竖分隔线
+        val midX = w * 0.5f
+        tickPaint.color = if (isLightTheme) COLOR_LIGHT_BOX_BORDER else COLOR_BOX_BORDER
+        canvas.drawLine(midX, d * 1.5f, midX, h - d * 1.5f, tickPaint)
+
+        // 单元内部纵向几何（rowH=20dp..25dp 下严格不重叠不裁切）
+        val topPad = rowH * 0.04f
+        val textToBarGap = rowH * 0.09f
+        val baseLineOffset = rowH * 0.06f
+        val tickToothLen = rowH * 0.06f
+        val bottomPad = rowH * 0.05f
+
+        val segGap = (cellW / TX_CELL_SEGMENTS * 0.34f).coerceAtLeast(1f)
+        val segW = ((cellW - segGap * (TX_CELL_SEGMENTS - 1)) / TX_CELL_SEGMENTS).coerceAtLeast(1f)
+
+        for (i in 0 until count) {
+            val spec = activeTxSpecs[i]
+            val row = i / 2
+            val col = i % 2
+            val rowTop = row * rowH
+            val cellLeft = if (col == 0) 0f else cellW + colGap
+            val cellRight = cellLeft + cellW
+
+            val textBaseline = rowTop + topPad + cellTextSize * 0.78f
+            val barTop = textBaseline + textToBarGap
+            val barBottom = (rowTop + rowH - bottomPad - tickToothLen - baseLineOffset)
+                .coerceAtLeast(barTop + 2f)
+            val baseLineY = barBottom + baseLineOffset
+            val tickToothBottom = baseLineY + tickToothLen
+
+            val r = readings[spec.id]
+            val raw = r?.raw ?: 0
+            val norm = if (r == null) 0f else MeterCalibration.normalizedOf(spec.id, raw)
+            val isSwrHigh = spec.id == MeterId.SWR && r != null && MeterCalibration.isSwrAlarm(raw)
+            val isAlcOver = spec.id == MeterId.ALC && r != null && MeterCalibration.isAlcOverLimit(raw)
+
+            // 上行：左标签 / 右数值
+            summaryLabelPaint.color = when {
+                isSwrHigh -> redColor
+                isAlcOver -> orangeColor
+                else -> textColor
+            }
+            summaryLabelPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText(spec.label, cellLeft, textBaseline, summaryLabelPaint)
+
+            val valText = if (r == null) "--" else MeterCalibration.formatValue(spec.id, raw)
+            summaryValuePaint.color = when {
+                isSwrHigh -> redColor
+                isAlcOver -> orangeColor
+                r == null -> mutedColor
+                else -> textColor
+            }
+            summaryValuePaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(valText, cellRight, textBaseline, summaryValuePaint)
+
+            // 下行：28 根细竖条刻度
+            val activeSegs = (norm * TX_CELL_SEGMENTS).roundToInt().coerceIn(0, TX_CELL_SEGMENTS)
+            for (s in 0 until TX_CELL_SEGMENTS) {
+                val sx = cellLeft + s * (segW + segGap)
+                rect.set(sx, barTop, sx + segW, barBottom)
+                if (s < activeSegs) {
+                    barPaint.color = when {
+                        isSwrHigh -> redColor
+                        isAlcOver -> redColor
+                        spec.useBlue -> blueColor
+                        else -> silverColor
+                    }
+                    canvas.drawRect(rect, barPaint)
+                } else {
+                    canvas.drawRect(rect, trackPaint)
+                }
+            }
+
+            // 1dp 水平基线与短刻度齿（保留 Vd / ALC 红色基准线）
+            when (spec.id) {
+                MeterId.VD -> {
+                    tickPaint.color = redColor
+                    canvas.drawLine(cellLeft, baseLineY, cellRight, baseLineY, tickPaint)
+                }
+                MeterId.ALC -> {
+                    val alcEndX = cellLeft + cellW * (120f / 255f)
+                    tickPaint.color = redColor
+                    canvas.drawLine(cellLeft, baseLineY, alcEndX, baseLineY, tickPaint)
+                    tickPaint.color = baseLineColor
+                    canvas.drawLine(alcEndX, baseLineY, cellRight, baseLineY, tickPaint)
+                }
+                else -> {
+                    tickPaint.color = baseLineColor
+                    canvas.drawLine(cellLeft, baseLineY, cellRight, baseLineY, tickPaint)
+                }
+            }
+            for (t in 0..TX_BASE_TICKS) {
+                val tx = cellLeft + cellW * (t / TX_BASE_TICKS.toFloat())
+                tickPaint.color = when {
+                    spec.id == MeterId.VD -> redColor
+                    spec.id == MeterId.ALC && t <= 2 -> redColor
+                    else -> baseLineColor
+                }
+                canvas.drawLine(tx, baseLineY, tx, tickToothBottom, tickPaint)
+            }
         }
     }
 
@@ -460,6 +649,7 @@ class MeterBarView @JvmOverloads constructor(
         const val S_SEGMENTS = 56
         const val S9_SEGMENT_INDEX = 26
         const val TX_SEGMENTS = 56
+        const val TX_CELL_SEGMENTS = 28
         const val TX_BASE_TICKS = 5
 
         val S_TICKS = arrayOf(

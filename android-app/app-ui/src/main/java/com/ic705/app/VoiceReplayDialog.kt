@@ -1,6 +1,9 @@
 package com.ic705.app
 
+import android.app.AlertDialog
 import android.app.Dialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.TextUtils
@@ -10,12 +13,16 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.ic705.app.ui.IcomFullScreenPage
 import com.ic705.audio.ReplayState
 import com.ic705.protocol.transport.LinkState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import java.util.Locale
@@ -51,6 +58,7 @@ object VoiceReplayDialog {
         }
 
         coordinator.refreshQsoRecordings()
+        coordinator.refreshRingBufferAvailableSec()
 
         val res = activity.resources
         val density = res.displayMetrics.density
@@ -188,7 +196,7 @@ object VoiceReplayDialog {
 
         val tileRow2 = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(hPadPx, 0, hPadPx, (12 * density).toInt())
+            setPadding(hPadPx, 0, hPadPx, (8 * density).toInt())
             layoutTransition = null
         }
         val btnStopReplay = createTileButton("停止回放")
@@ -203,6 +211,22 @@ object VoiceReplayDialog {
         )
         bodyRoot.addView(
             tileRow2,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val storageSummaryText = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
+            setTextColor(mutedColor)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            setPadding(hPadPx, 0, hPadPx, (8 * density).toInt())
+        }
+        bodyRoot.addView(
+            storageSummaryText,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -307,14 +331,18 @@ object VoiceReplayDialog {
             } else {
                 when (state.replayState) {
                     ReplayState.IDLE -> {
-                        statusText.text = "30s 环形缓冲就绪"
+                        val availSec = state.ringBufferAvailableSec.coerceIn(0, 30)
+                        statusText.text = "环形缓冲可用 ${availSec}/30s"
                         statusText.setTextColor(secondaryColor)
                     }
                     ReplayState.PLAYING -> {
-                        statusText.text = if (activeReplaySource == ActiveReplaySource.WAV_FILE) {
-                            "正在试听通联录音…"
+                        val elapsedText = formatDurationMmSs(state.replayElapsedMs / 1000L)
+                        val totalText = formatDurationMmSs(state.replayTotalMs / 1000L)
+                        val prefix = if (activeReplaySource == ActiveReplaySource.WAV_FILE) "试听中" else "播放中"
+                        statusText.text = if (state.replayTotalMs > 0L) {
+                            "$prefix $elapsedText / $totalText"
                         } else {
-                            "正在回放接收语音…"
+                            "$prefix…"
                         }
                         statusText.setTextColor(cyanColor)
                     }
@@ -323,6 +351,16 @@ object VoiceReplayDialog {
                         statusText.setTextColor(warnColor)
                     }
                 }
+            }
+
+            val totalSizeStr = formatFileSize(state.qsoTotalSizeBytes)
+            val warning = state.qsoStorageWarning
+            if (!warning.isNullOrBlank()) {
+                storageSummaryText.text = "共 ${state.qsoRecordings.size} 条 · $totalSizeStr · ⚠ $warning"
+                storageSummaryText.setTextColor(warnColor)
+            } else {
+                storageSummaryText.text = "共 ${state.qsoRecordings.size} 条录音 · 占用 $totalSizeStr"
+                storageSummaryText.setTextColor(mutedColor)
             }
 
             if (state.isQsoRecording) {
@@ -405,7 +443,7 @@ object VoiceReplayDialog {
                 }
 
                 val metaTv = TextView(activity).apply {
-                    text = formatDurationMmSs(item.durationSec)
+                    text = "${formatDurationMmSs(item.durationSec)} · ${formatFileSize(item.sizeBytes)}"
                     setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
                     setTextColor(if (isPlayingThisWav) highlightSubTextColor else mutedColor)
                     maxLines = 1
@@ -419,12 +457,12 @@ object VoiceReplayDialog {
                     text = label
                     minHeight = rowBtnHeightPx
                     minimumHeight = rowBtnHeightPx
-                    minWidth = (54 * density).toInt()
-                    minimumWidth = (54 * density).toInt()
+                    minWidth = (42 * density).toInt()
+                    minimumWidth = (42 * density).toInt()
                     gravity = Gravity.CENTER
                     maxLines = 1
                     includeFontPadding = false
-                    setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
+                    setPadding((6 * density).toInt(), 0, (6 * density).toInt(), 0)
                     setTextSize(TypedValue.COMPLEX_UNIT_PX, captionTextPx)
                     setTypeface(typeface, Typeface.BOLD)
                     IcomFullScreenPage.styleDarkMetalButton(this, isLightTheme)
@@ -436,21 +474,33 @@ object VoiceReplayDialog {
                     setOnClickListener { triggerPlayWav() }
                 }
 
+                val shareBtn = createRowActionBtn("分享").apply {
+                    setOnClickListener { shareWavFile(activity, item.file) }
+                }
+
                 val delBtn = createRowActionBtn("删除").apply {
                     setOnClickListener {
-                        if (activePlayingWavName == item.name) {
-                            activeReplaySource = ActiveReplaySource.NONE
-                            activePlayingWavName = null
-                            coordinator.stopAudioReplay()
-                        }
-                        coordinator.deleteQsoRecording(item.file)
+                        val confirm = AlertDialog.Builder(activity)
+                            .setTitle("删除录音")
+                            .setMessage("确定永久删除「${item.name}」（${formatDurationMmSs(item.durationSec)} · ${formatFileSize(item.sizeBytes)}）吗？")
+                            .setPositiveButton("删除") { _, _ ->
+                                if (activePlayingWavName == item.name) {
+                                    activeReplaySource = ActiveReplaySource.NONE
+                                    activePlayingWavName = null
+                                    coordinator.stopAudioReplay()
+                                }
+                                coordinator.deleteQsoRecording(item.file)
+                            }
+                            .setNegativeButton("取消", null)
+                            .show()
+                        confirm.getButton(AlertDialog.BUTTON_NEGATIVE)?.requestFocus()
                     }
                 }
 
                 row.addView(
                     infoBox,
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = (6 * density).toInt()
+                        marginEnd = (4 * density).toInt()
                     }
                 )
                 row.addView(
@@ -458,7 +508,14 @@ object VoiceReplayDialog {
                     LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         rowBtnHeightPx
-                    ).apply { marginEnd = (6 * density).toInt() }
+                    ).apply { marginEnd = (4 * density).toInt() }
+                )
+                row.addView(
+                    shareBtn,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        rowBtnHeightPx
+                    ).apply { marginEnd = (4 * density).toInt() }
                 )
                 row.addView(
                     delBtn,
@@ -488,9 +545,16 @@ object VoiceReplayDialog {
                 }
             }
         }
+        val ringTickerJob = activity.lifecycleScope.launch {
+            while (isActive && dialog.isShowing) {
+                coordinator.refreshRingBufferAvailableSec()
+                delay(500L)
+            }
+        }
 
         dialog.setOnDismissListener {
             collectJob.cancel()
+            ringTickerJob.cancel()
             if (activeDialogRef?.get() === dialog) {
                 activeDialogRef = null
             }
@@ -499,8 +563,39 @@ object VoiceReplayDialog {
         dialog.show()
     }
 
+    private fun shareWavFile(activity: ComponentActivity, file: java.io.File) {
+        if (!file.exists()) {
+            Toast.makeText(activity, "录音文件不存在", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                activity,
+                "${activity.packageName}.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "audio/wav"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivity(Intent.createChooser(intent, "分享通联录音"))
+        }.onFailure { err ->
+            val msg = if (err is ActivityNotFoundException) "未找到可接收音频的应用" else "分享失败：${err.message ?: err.javaClass.simpleName}"
+            Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun formatDurationMmSs(durationSec: Long): String {
         val safe = durationSec.coerceAtLeast(0L)
         return String.format(Locale.US, "%02d:%02d", safe / 60L, safe % 60L)
+    }
+
+    private fun formatFileSize(sizeBytes: Long): String {
+        val safe = sizeBytes.coerceAtLeast(0L)
+        return when {
+            safe >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+            else -> "${(safe + 512L) / 1024L} KB"
+        }
     }
 }

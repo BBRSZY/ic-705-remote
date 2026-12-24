@@ -34,6 +34,34 @@ class RepeaterCommandsTest {
 
         val uhfOffset = CivCommands.setOffsetFrequency(RepeaterPresets.UHF_OFFSET_HZ)
         assertEquals(5_000_000L, CivReplies.offsetFrequency(uhfOffset))
+        assertEquals(3, uhfOffset.data.size)
+        assertContentEquals(byteArrayOf(0x00, 0x00, 0x05), uhfOffset.data)
+        assertContentEquals(byteArrayOf(0x00, 0x60, 0x00), vhfOffset.data)
+
+        // 0x0C 3 字节 BCD (100Hz 单位) 与 5 字节 BCD (1Hz 单位) 均应正确解码
+        val reply3b = CivFrame(0xE0, 0xA4, 0x0C, data = byteArrayOf(0x25, 0x01, 0x00))
+        assertEquals(12_500L, CivReplies.offsetFrequency(reply3b))
+        val reply5b = CivFrame(0xE0, 0xA4, 0x0C, data = Frequency.encode(5_000_000L))
+        assertEquals(5_000_000L, CivReplies.offsetFrequency(reply5b))
+        val reply4b = CivFrame(0xE0, 0xA4, 0x0C, data = byteArrayOf(0x00, 0x00, 0x05, 0x00))
+        assertNull(CivReplies.offsetFrequency(reply4b))
+        val replyBadBcd = CivFrame(0xE0, 0xA4, 0x0C, data = byteArrayOf(0x0A, 0x00, 0x05))
+        assertNull(CivReplies.offsetFrequency(replyBadBcd))
+
+        // 0x0F 映射：0x00 / 0x10 = SIMPLEX，0x11 = DUP-，0x12 = DUP+，0x01 (SPLIT ON) = null
+        assertEquals(DuplexMode.SIMPLEX, CivReplies.duplex(CivFrame(0xE0, 0xA4, 0x0F, data = byteArrayOf(0x00))))
+        assertEquals(DuplexMode.SIMPLEX, CivReplies.duplex(CivFrame(0xE0, 0xA4, 0x0F, data = byteArrayOf(0x10))))
+        assertEquals(DuplexMode.DUP_MINUS, CivReplies.duplex(CivFrame(0xE0, 0xA4, 0x0F, data = byteArrayOf(0x11))))
+        assertEquals(DuplexMode.DUP_PLUS, CivReplies.duplex(CivFrame(0xE0, 0xA4, 0x0F, data = byteArrayOf(0x12))))
+        assertNull(CivReplies.duplex(CivFrame(0xE0, 0xA4, 0x0F, data = byteArrayOf(0x01))))
+
+        // 0x1C 0x03 实际发射频率读写
+        val txQuery = CivCommands.readTxFrequency()
+        assertEquals(0x1C, txQuery.command)
+        assertEquals(0x03, txQuery.subCommand)
+        assertEquals(0, txQuery.data.size)
+        val txReply = CivFrame(0xE0, 0xA4, 0x1C, 0x03, data = Frequency.encode(431_862_500L))
+        assertEquals(431_862_500L, CivReplies.txFrequency(txReply))
     }
 
     @Test
@@ -63,8 +91,13 @@ class RepeaterCommandsTest {
         assertEquals(0, CivCommands.setVfoModeSelected().data.size)
 
         assertEquals(0x08, CivCommands.selectMemoryMode().command)
+        assertContentEquals(byteArrayOf(0x00, 0x00), CivCommands.selectMemoryChannel(0).data)
         assertContentEquals(byteArrayOf(0x00, 0x12), CivCommands.selectMemoryChannel(12).data)
         assertContentEquals(byteArrayOf(0xA0.toByte(), 0x03), CivCommands.selectMemoryGroup(3).data)
+
+        // 只读查询 1A 00 支持 CH 00
+        val readCh0 = CivCommands.readMemoryChannel(group = 0, channel = 0)
+        assertContentEquals(byteArrayOf(0x00, 0x00, 0x00), readCh0.data)
 
         // 只读查询 1A 00 仅包含 group(1B) + channel(2B)
         val readCmd = CivCommands.readMemoryChannel(group = 1, channel = 5)
@@ -133,5 +166,39 @@ class RepeaterCommandsTest {
                 )
             )
         )
+
+        // IC-705 完整版 1A 00 存储信道帧（>= 40 字节，含 DUP-、3B offset 5.000M、TONE 88.5Hz）
+        val fullRx = Frequency.encode(436_862_500L)
+        val fullTone = RepeaterPresets.encodeToneFrequency(885)
+        val fullDtcs = RepeaterPresets.encodeDtcs(23, DtcsPolarity.NORMAL_NORMAL)
+        val fullOffset = Frequency.encode(50_000L, bytes = 3) // 5.000 MHz (100Hz 单位)
+        val fullPadding = ByteArray(14) { 0x00 }
+        val fullName = "RPT-436.8625    ".toByteArray(Charsets.US_ASCII)
+        val fullPayload = byteArrayOf(
+            0x00, 0x00, 0x03,
+            0x00, // select/split
+            fullRx[0], fullRx[1], fullRx[2], fullRx[3], fullRx[4],
+            Mode.FM.wire.toByte(),
+            FilterSlot.FIL1.wire.toByte(),
+            0x00, // data mode OFF
+            0x11, // hi=1(DUP-), lo=1(TONE)
+            fullTone[0], fullTone[1], fullTone[2],
+            fullTone[0], fullTone[1], fullTone[2],
+            fullDtcs[0], fullDtcs[1], fullDtcs[2],
+            0x00, // digital squelch
+            fullOffset[0], fullOffset[1], fullOffset[2]
+        ) + fullPadding + fullName
+        val fullInfo = CivReplies.memoryChannel(
+            CivFrame(CivFrame.ADDRESS_CONTROLLER, CivFrame.ADDRESS_IC705, 0x1A, 0x00, fullPayload)
+        )
+        assertNotNull(fullInfo)
+        assertFalse(fullInfo!!.isEmpty)
+        assertEquals(436_862_500L, fullInfo.rxFrequencyHz)
+        assertEquals(Mode.FM, fullInfo.mode)
+        assertEquals(DuplexMode.DUP_MINUS, fullInfo.duplex)
+        assertEquals(5_000_000L, fullInfo.offsetHz)
+        assertEquals(ToneMode.TONE, fullInfo.toneMode)
+        assertEquals(885, fullInfo.toneTenthsHz)
+        assertEquals("RPT-436.8625", fullInfo.name)
     }
 }

@@ -428,4 +428,21 @@ class TimedPeakIgnoreListTest {
         // 14_073_499 → 14_073_000 → 不同格。
         assertFalse(list.isIgnored(14_073_499L, 0L))
     }
+
+    @Test
+    fun snapshotAndUnignoreWorkCleanly() {
+        val list = TimedPeakIgnoreList()
+        list.ignore(145_500_200L, nowMs = 1_000L, durationMs = 30_000L, toleranceHz = 5_000L)
+        list.ignore(438_500_400L, nowMs = 1_000L, durationMs = 60_000L, toleranceHz = 12_500L)
+
+        val snap = list.snapshot(nowMs = 6_000L)
+        assertEquals(2, snap.size)
+        assertEquals(IgnoredPeakSnapshot(145_500_000L, 25), snap[0])
+        assertEquals(IgnoredPeakSnapshot(438_500_000L, 55), snap[1])
+
+        assertTrue(list.unignore(145_500_000L, nowMs = 6_000L))
+        assertFalse(list.unignore(145_500_000L, nowMs = 6_000L))
+        assertEquals(1, list.activeCount(nowMs = 6_000L))
+        assertEquals(438_500_000L, list.snapshot(nowMs = 6_000L).single().frequencyHz)
+    }
 }

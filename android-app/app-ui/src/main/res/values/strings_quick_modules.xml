@@ -23,10 +23,12 @@
     <string name="quick_peak_bt_unsupported">仅 Wi-Fi 频谱可用</string>
     <string name="quick_peak_threshold_fmt">+%1$ddB</string>
     <string name="quick_peak_ignored_fmt">忽略 %1$d</string>
-    <string name="quick_peak_btn_sentinel">自动寻峰 OFF</string>
-    <string name="quick_peak_btn_sentinel_on">自动寻峰 ON</string>
-    <string name="quick_peak_btn_auto_jump_on">自动跳频 ON</string>
-    <string name="quick_peak_btn_auto_jump_off">自动跳频 OFF</string>
+    <string name="quick_peak_btn_sentinel">寻峰 OFF</string>
+    <string name="quick_peak_btn_sentinel_on">寻峰 ON</string>
+    <string name="quick_peak_btn_auto_jump_on">跳频 ON</string>
+    <string name="quick_peak_btn_auto_jump_off">跳频 OFF</string>
+    <string name="quick_peak_btn_lock_on">已锁强峰</string>
+    <string name="quick_peak_btn_lock_off">锁最强峰</string>
     <string name="quick_peak_btn_max">最强峰</string>
     <string name="quick_peak_btn_next">下一峰</string>
     <string name="quick_peak_btn_ignore">忽略60s</string>

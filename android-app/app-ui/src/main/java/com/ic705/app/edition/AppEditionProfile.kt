@@ -33,6 +33,18 @@ interface EditionLayoutPolicy {
     val compactCenteredMenuGrid: Boolean
         get() = false
 
+    /** 发射多用表可选指标数量下限（bodycam 维持 2；generic 放宽为 1）。 */
+    val txMeterMinCount: Int
+        get() = 2
+
+    /** 发射多用表可选指标数量上限（bodycam 维持 3；generic 放宽为 6，覆盖全部 6 项指标）。 */
+    val txMeterMaxCount: Int
+        get() = 3
+
+    /** 发射多用表是否启用分段多列网格（1–3 项单列；4 项 2×2；5–6 项 3×2；bodycam 维持 false 单列原序）。 */
+    val useTwoColumnTxMeterGrid: Boolean
+        get() = false
+
     /**
      * 为全面屏/挖孔屏/底部手势条注入安全边距（7A 默认空实现，7C 在 generic 风味中独立落地）。
      */

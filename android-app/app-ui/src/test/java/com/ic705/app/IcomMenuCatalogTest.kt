@@ -7,7 +7,7 @@ import org.junit.Test
 
 class IcomMenuCatalogTest {
 
-    private val expectedOrder = listOf("PEAK", "SCAN", "SWR", "RECORD", "MDC", "DUP", "KEY", "VIEW", "SET")
+    private val expectedOrder = listOf("PEAK", "CH", "SWR", "RECORD", "MDC", "DUP", "KEY", "VIEW", "SET")
 
     // ---------- 1. defaultItems 完整性 ----------
 
@@ -40,7 +40,7 @@ class IcomMenuCatalogTest {
         val codes = IcomMenuCatalog.defaultItems.map { it.codeEn }
         assertEquals(expectedOrder, codes)
         // Page 1 ordering
-        assertEquals(listOf("PEAK", "SCAN", "SWR", "RECORD", "MDC", "DUP"), codes.take(6))
+        assertEquals(listOf("PEAK", "CH", "SWR", "RECORD", "MDC", "DUP"), codes.take(6))
         // Page 2 ordering
         assertEquals(listOf("KEY", "VIEW", "SET"), codes.drop(6))
     }
@@ -48,7 +48,7 @@ class IcomMenuCatalogTest {
     @Test
     fun defaultItems_idsMatchExpected() {
         assertEquals(
-            listOf("peak", "scan", "swr", "record", "mdc", "repeater", "key", "view", "set"),
+            listOf("peak", "channels", "swr", "record", "mdc", "repeater", "key", "view", "set"),
             IcomMenuCatalog.defaultItems.map { it.id }
         )
     }
@@ -76,7 +76,7 @@ class IcomMenuCatalogTest {
         assertEquals(6, page0.items.size)
         assertEquals(0, page0.emptySlots)
         assertEquals(
-            listOf("peak", "scan", "swr", "record", "mdc", "repeater"),
+            listOf("peak", "channels", "swr", "record", "mdc", "repeater"),
             page0.items.map { it.id }
         )
     }
@@ -122,7 +122,7 @@ class IcomMenuCatalogTest {
     fun negativePageIndex_clampsToFirstPage() {
         val page = IcomMenuCatalog.buildPage(page = -5, columns = 2, rows = 3)
         assertEquals(0, page.pageIndex)
-        assertEquals(listOf("peak", "scan", "swr", "record", "mdc", "repeater"), page.items.map { it.id })
+        assertEquals(listOf("peak", "channels", "swr", "record", "mdc", "repeater"), page.items.map { it.id })
         assertEquals(0, IcomMenuCatalog.clampPageIndex(-5, 2))
     }
 
@@ -207,17 +207,17 @@ class IcomMenuCatalogTest {
     }
 
     @Test
-    fun requiresWifiHint_onlyOnPeakAndMdc() {
+    fun requiresWifiHint_onlyOnMdcAfterMergingChannelScanIntoPeak() {
         val flagged = IcomMenuCatalog.defaultItems.filter { it.requiresWifiHint }.map { it.target }.toSet()
-        assertEquals(setOf(IcomMenuTarget.PEAK_SENTINEL, IcomMenuTarget.SUBPAGE_TX_TAIL), flagged)
-        assertEquals(2, IcomMenuCatalog.defaultItems.count { it.requiresWifiHint })
+        assertEquals(setOf(IcomMenuTarget.SUBPAGE_TX_TAIL), flagged)
+        assertEquals(1, IcomMenuCatalog.defaultItems.count { it.requiresWifiHint })
 
         val peak = IcomMenuCatalog.defaultItems.first { it.id == "peak" }
-        assertTrue(peak.requiresWifiHint)
+        assertFalse(peak.requiresWifiHint)
         val mdc = IcomMenuCatalog.defaultItems.first { it.id == "mdc" }
         assertTrue(mdc.requiresWifiHint)
         for (item in IcomMenuCatalog.defaultItems) {
-            if (item.id != "peak" && item.id != "mdc") {
+            if (item.id != "mdc") {
                 assertFalse("unexpected wifi hint: $item", item.requiresWifiHint)
             }
         }
@@ -225,7 +225,7 @@ class IcomMenuCatalogTest {
 
     @Test
     fun itemDefaultRequiresWifiHintIsFalse() {
-        val item = IcomMenuItem("x", "测试", "TEST", "ic_icom_menu_test", IcomMenuTarget.FAVORITE_SCAN)
+        val item = IcomMenuItem("x", "测试", "TEST", "ic_icom_menu_test", IcomMenuTarget.CHANNEL_LIBRARY)
         assertFalse(item.requiresWifiHint)
     }
 }

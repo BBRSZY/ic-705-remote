@@ -36,6 +36,7 @@ import com.ic705.audio.AndroidAudioRecordSource
 import com.ic705.audio.TxAudioSourceKind
 import com.ic705.audio.TxPcmProcessor
 import com.ic705.hardware.BatteryOptimizationHelper
+import com.ic705.protocol.civ.CivFrame
 import com.ic705.protocol.state.TxState
 import com.ic705.protocol.transport.LinkState
 import com.ic705.protocol.transport.TransportKind
@@ -176,6 +177,13 @@ class SettingsActivity : AppCompatActivity() {
         populateBondedDevices()
     }
 
+    override fun onPause() {
+        if (activeView == ActiveView.WIFI) {
+            persistWifiDraftSilently()
+        }
+        super.onPause()
+    }
+
     private fun restoreInputs() {
         val store = AppSettingsStore.fromContext(this)
         val wifi = store.loadWifiPrefs()
@@ -293,6 +301,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun handleNavigateBack() {
+        if (activeView == ActiveView.WIFI) {
+            persistWifiDraftSilently()
+        }
         if (activeView != ActiveView.MAIN) {
             switchToView(ActiveView.MAIN)
         } else {
@@ -348,6 +359,8 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.presetApButton.setOnClickListener { applyWifiPreset(WifiConnectionPreset.IC705_AP) }
         binding.presetLanButton.setOnClickListener { applyWifiPreset(WifiConnectionPreset.LAN_DEFAULT) }
+        binding.saveWifiPrefsButton.setOnClickListener { saveWifiPrefsFromSubpage(connectAfterSave = false) }
+        binding.saveAndConnectWifiButton.setOnClickListener { saveWifiPrefsFromSubpage(connectAfterSave = true) }
         binding.connectWifiButton.setOnClickListener { connectWifi() }
         binding.connectBluetoothButton.setOnClickListener { connectBluetooth() }
         binding.disconnectButton.setOnClickListener { coordinator.disconnect() }
@@ -873,34 +886,89 @@ class SettingsActivity : AppCompatActivity() {
         toast(msg)
     }
 
-    private fun connectWifi() {
-        val host = binding.hostInput.text.toString().trim()
-        if (host.isEmpty()) {
-            toast("请填写电台 IP")
-            return
-        }
-        val port = binding.portInput.text.toString().trim().toIntOrNull()
-        if (port == null || port !in 1..65535) {
-            toast("UDP 端口无效")
-            return
-        }
-        val civHex = binding.civAddressInput.text.toString().trim().ifEmpty { "A4" }
-        val prefs = WifiConnectionPrefs(
-            host = host,
+    private fun readTrimmedWifiDraft(): WifiConnectionPrefs {
+        val port = binding.portInput.text?.toString()?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 50001
+        val civHex = binding.civAddressInput.text?.toString()?.trim().orEmpty().ifEmpty { "A4" }.uppercase()
+        return WifiConnectionPrefs(
+            host = binding.hostInput.text?.toString()?.trim().orEmpty(),
             port = port,
-            user = binding.userInput.text.toString(),
-            password = binding.passwordInput.text.toString(),
+            user = binding.userInput.text?.toString()?.trim().orEmpty(),
+            password = binding.passwordInput.text?.toString().orEmpty(),
             civAddressHex = civHex
         )
-        if (prefs.parsedCivAddressOrNull() == null) {
-            toast("CI-V 地址格式无效（需 01~DF 十六进制）")
+    }
+
+    private fun persistWifiDraftSilently() {
+        val store = AppSettingsStore.fromContext(this)
+        val draft = readTrimmedWifiDraft()
+        store.saveWifiPrefs(draft)
+        val parsedCiv = draft.parsedCivAddressOrNull()
+        coordinator.setPreferredCivAddress(parsedCiv?.takeIf { it != CivFrame.ADDRESS_IC705 })
+    }
+
+    private fun saveWifiPrefsFromSubpage(connectAfterSave: Boolean) {
+        if (connectAfterSave) {
+            connectWifi()
             return
         }
+        val store = AppSettingsStore.fromContext(this)
+        val previous = store.loadWifiPrefs()
+        val result = WifiSettingsValidator.validate(
+            hostRaw = binding.hostInput.text?.toString().orEmpty(),
+            portRaw = binding.portInput.text?.toString().orEmpty(),
+            userRaw = binding.userInput.text?.toString().orEmpty(),
+            passwordRaw = binding.passwordInput.text?.toString().orEmpty(),
+            civAddressRaw = binding.civAddressInput.text?.toString().orEmpty()
+        )
+        when (result) {
+            is WifiSettingsValidationResult.Invalid -> {
+                // 草稿仍按 trim 落盘，防止用户返回丢失编辑，但明确拦截空用户名重连
+                persistWifiDraftSilently()
+                toast("已保存草稿（${result.message}）")
+            }
+            is WifiSettingsValidationResult.Valid -> {
+                val prefs = result.prefs
+                store.saveWifiPrefs(prefs)
+                binding.hostInput.setText(prefs.host)
+                binding.userInput.setText(prefs.user)
+                binding.civAddressInput.setText(prefs.civAddressHex)
+                val parsedCiv = prefs.parsedCivAddressOrNull()
+                coordinator.setPreferredCivAddress(parsedCiv?.takeIf { it != CivFrame.ADDRESS_IC705 })
+                val curState = coordinator.uiState.value
+                val credsChanged = prefs != previous
+                if (credsChanged && curState.transportKind == TransportKind.WIFI_UDP &&
+                    curState.linkState == LinkState.RECONNECTING
+                ) {
+                    RadioSessionHost.connectWifi(this, prefs)
+                    toast("已保存新参数，正在断开旧重连并用新凭据连接…")
+                } else {
+                    toast("已保存 Wi-Fi 参数")
+                }
+            }
+        }
+    }
+
+    private fun connectWifi() {
+        val result = WifiSettingsValidator.validate(
+            hostRaw = binding.hostInput.text?.toString().orEmpty(),
+            portRaw = binding.portInput.text?.toString().orEmpty(),
+            userRaw = binding.userInput.text?.toString().orEmpty(),
+            passwordRaw = binding.passwordInput.text?.toString().orEmpty(),
+            civAddressRaw = binding.civAddressInput.text?.toString().orEmpty()
+        )
+        if (result is WifiSettingsValidationResult.Invalid) {
+            toast(result.message)
+            return
+        }
+        val prefs = (result as WifiSettingsValidationResult.Valid).prefs
+        binding.hostInput.setText(prefs.host)
+        binding.userInput.setText(prefs.user)
+        binding.civAddressInput.setText(prefs.civAddressHex)
         val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         coordinator.setRecordAudioPermission(hasMic)
         RadioSessionHost.connectWifi(this, prefs)
-        toast("正在连接 Wi-Fi ($host:$port)…")
+        toast("正在连接 Wi-Fi (${prefs.host}:${prefs.port})…")
     }
 
     private fun connectBluetooth() {

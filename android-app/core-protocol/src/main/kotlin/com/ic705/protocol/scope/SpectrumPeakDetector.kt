@@ -31,6 +31,51 @@ import kotlin.math.roundToLong
  *
  * 纯 JVM：不依赖 android.*，不读时钟，不加锁。单实例可被 UI 线程逐帧喂入。
  */
+/**
+ * 按工作模式自适应的频谱寻峰参数档位（纯 JVM，无 Android 依赖）。
+ * - `FM` 维持既有对称宽带参数不变，确保单测与实测零回归；
+ * - `USB`/`LSB` 收窄峰距、去平滑/膨胀并附带单边带载波偏移修正；
+ * - `CW`/`CW_R` 极窄带；`AM` 对称中宽带。
+ */
+data class PeakModeProfile(
+    val modeLabel: String,
+    val bandwidthLabel: String,
+    val minSeparationHz: Long,
+    val excludeVfoRadiusHz: Long,
+    val ignoreToleranceHz: Long,
+    val smoothing: Int,
+    val persistenceWindow: Int,
+    val carrierOffsetHz: Long = 0L,
+    val stepAlignHz: Long = SpectrumPeakDetector.FREQ_QUANTUM_HZ
+) {
+    /** 将频谱能量中心换算为适合该模式收听的 VFO 调谐频率（USB 下偏 / LSB 上偏）。 */
+    fun alignTuneFrequency(peakCenterHz: Long, quantizeHz: Long = stepAlignHz): Long {
+        val shifted = (peakCenterHz + carrierOffsetHz)
+            .coerceIn(SpectrumPeakDetector.MIN_FREQ_HZ, SpectrumPeakDetector.MAX_FREQ_HZ)
+        if (quantizeHz <= 0L) return shifted
+        return ((shifted + quantizeHz / 2L) / quantizeHz) * quantizeHz
+    }
+
+    /** 寻峰设置页一行模式档位说明文案。 */
+    fun summaryLabel(): String = buildString {
+        append("当前模式：").append(modeLabel).append('（').append(bandwidthLabel).append('）')
+        if (carrierOffsetHz != 0L) {
+            val dir = if (carrierOffsetHz < 0L) "下偏" else "上偏"
+            val khz = kotlin.math.abs(carrierOffsetHz) / 1_000.0
+            append(String.format(java.util.Locale.US, " · 载波%s%.1fk", dir, khz))
+        }
+    }
+
+    fun toDetectConfig(thresholdDelta: Int? = null): SpectrumPeakDetector.DetectConfig =
+        SpectrumPeakDetector.DetectConfig(
+            thresholdDelta = thresholdDelta,
+            minSeparationHz = minSeparationHz,
+            stepAlignHz = stepAlignHz,
+            smoothing = smoothing,
+            persistenceWindow = persistenceWindow
+        )
+}
+
 class SpectrumPeakDetector(
     /** 相对门限：平滑后幅值 ≥ noiseFloor + thresholdDelta 才可能是峰（原始格，满格 160）。 */
     var thresholdDelta: Int = DEFAULT_THRESHOLD_DELTA,
@@ -631,6 +676,90 @@ class SpectrumPeakDetector(
             Mode.AM -> 6_000L
             Mode.USB, Mode.LSB, Mode.CW, Mode.CW_R, Mode.RTTY, Mode.RTTY_R, Mode.DV -> 3_000L
         }
+
+        /** 按接收模式返回自适应寻峰档位（纯 JVM 参数表）。 */
+        @JvmStatic
+        fun modeProfile(mode: Mode): PeakModeProfile = when (mode) {
+            Mode.FM -> PeakModeProfile(
+                modeLabel = mode.label,
+                bandwidthLabel = "宽带 15kHz",
+                minSeparationHz = 12_500L,
+                excludeVfoRadiusHz = 12_500L,
+                ignoreToleranceHz = 12_500L,
+                smoothing = DEFAULT_SMOOTHING,
+                persistenceWindow = DEFAULT_PERSISTENCE_WINDOW,
+                carrierOffsetHz = 0L,
+                stepAlignHz = FREQ_QUANTUM_HZ
+            )
+            Mode.WFM -> PeakModeProfile(
+                modeLabel = mode.label,
+                bandwidthLabel = "超宽带 100kHz",
+                minSeparationHz = 50_000L,
+                excludeVfoRadiusHz = 50_000L,
+                ignoreToleranceHz = 50_000L,
+                smoothing = 2,
+                persistenceWindow = DEFAULT_PERSISTENCE_WINDOW,
+                carrierOffsetHz = 0L,
+                stepAlignHz = FREQ_QUANTUM_HZ
+            )
+            Mode.USB -> PeakModeProfile(
+                modeLabel = mode.label,
+                bandwidthLabel = "窄带 3kHz",
+                minSeparationHz = 1_800L,
+                excludeVfoRadiusHz = 2_400L,
+                ignoreToleranceHz = 2_400L,
+                smoothing = 0,
+                persistenceWindow = 1,
+                carrierOffsetHz = -1_300L,
+                stepAlignHz = SSB_ALIGN_STEP_HZ
+            )
+            Mode.LSB -> PeakModeProfile(
+                modeLabel = mode.label,
+                bandwidthLabel = "窄带 3kHz",
+                minSeparationHz = 1_800L,
+                excludeVfoRadiusHz = 2_400L,
+                ignoreToleranceHz = 2_400L,
+                smoothing = 0,
+                persistenceWindow = 1,
+                carrierOffsetHz = 1_300L,
+                stepAlignHz = SSB_ALIGN_STEP_HZ
+            )
+            Mode.CW, Mode.CW_R -> PeakModeProfile(
+                modeLabel = mode.label,
+                bandwidthLabel = "极窄带 500Hz",
+                minSeparationHz = 800L,
+                excludeVfoRadiusHz = 1_000L,
+                ignoreToleranceHz = 1_000L,
+                smoothing = 0,
+                persistenceWindow = 1,
+                carrierOffsetHz = 0L,
+                stepAlignHz = SSB_ALIGN_STEP_HZ
+            )
+            Mode.AM -> PeakModeProfile(
+                modeLabel = mode.label,
+                bandwidthLabel = "中宽带 6kHz",
+                minSeparationHz = 5_000L,
+                excludeVfoRadiusHz = 6_000L,
+                ignoreToleranceHz = 6_000L,
+                smoothing = 1,
+                persistenceWindow = 3,
+                carrierOffsetHz = 0L,
+                stepAlignHz = FREQ_QUANTUM_HZ
+            )
+            Mode.RTTY, Mode.RTTY_R, Mode.DV -> PeakModeProfile(
+                modeLabel = mode.label,
+                bandwidthLabel = "数字窄带 2.5kHz",
+                minSeparationHz = 1_800L,
+                excludeVfoRadiusHz = 2_500L,
+                ignoreToleranceHz = 2_500L,
+                smoothing = 0,
+                persistenceWindow = 1,
+                carrierOffsetHz = 0L,
+                stepAlignHz = SSB_ALIGN_STEP_HZ
+            )
+        }
+
+        const val SSB_ALIGN_STEP_HZ = 100L
     }
 
     /**

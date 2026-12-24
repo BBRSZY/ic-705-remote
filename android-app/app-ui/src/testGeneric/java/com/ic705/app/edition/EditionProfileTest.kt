@@ -26,6 +26,9 @@ class EditionProfileTest {
         assertTrue(profile.layoutPolicy.defaultModuleVisibility.showMeters)
         assertTrue(profile.layoutPolicy.twoRowSideBySideQuickModules)
         assertFalse(profile.layoutPolicy.compactCenteredMenuGrid)
+        assertEquals(1, profile.layoutPolicy.txMeterMinCount)
+        assertEquals(6, profile.layoutPolicy.txMeterMaxCount)
+        assertTrue(profile.layoutPolicy.useTwoColumnTxMeterGrid)
         assertFalse(profile.supportsBluetoothVoice)
         assertFalse(profile.supportsBluetoothLocalFileTx)
         assertFalse(profile.layoutPolicy.defaultLowPerformanceMode)
@@ -160,5 +163,49 @@ class EditionProfileTest {
         assertEquals(24, updated[2].keyCode)
         assertEquals(131, updated[3].keyCode)
         assertEquals(CustomKeyAction.TOGGLE_VFO_MEMORY, updated[3].action)
+    }
+
+    @Test
+    fun genericCoordinatorSupportsOneToSixTxMeters() {
+        val profile = EditionProfileProvider.create()
+        val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined
+        )
+        val coordinator = com.ic705.app.RadioSessionCoordinator(
+            scope = scope,
+            audioEngine = null,
+            hardwareKeyPolicy = profile.pttKeyPolicy.hardwareKeyPolicy,
+            txMeterMinCount = profile.layoutPolicy.txMeterMinCount,
+            txMeterMaxCount = profile.layoutPolicy.txMeterMaxCount
+        )
+
+        val allSix = listOf(
+            com.ic705.protocol.meter.MeterId.POWER,
+            com.ic705.protocol.meter.MeterId.SWR,
+            com.ic705.protocol.meter.MeterId.ALC,
+            com.ic705.protocol.meter.MeterId.COMP,
+            com.ic705.protocol.meter.MeterId.VD,
+            com.ic705.protocol.meter.MeterId.ID
+        )
+        coordinator.setTxMeterConfig(6, allSix)
+        assertEquals(6, coordinator.uiState.value.txMeterCount)
+        assertEquals(allSix, coordinator.uiState.value.txMeterIds)
+
+        coordinator.setTxMeterConfig(5, allSix)
+        assertEquals(5, coordinator.uiState.value.txMeterCount)
+        assertEquals(5, coordinator.uiState.value.txMeterIds.size)
+
+        coordinator.setTxMeterConfig(4, allSix)
+        assertEquals(4, coordinator.uiState.value.txMeterCount)
+        assertEquals(4, coordinator.uiState.value.txMeterIds.size)
+
+        coordinator.setTxMeterConfig(1, listOf(com.ic705.protocol.meter.MeterId.ALC))
+        assertEquals(1, coordinator.uiState.value.txMeterCount)
+        assertEquals(listOf(com.ic705.protocol.meter.MeterId.ALC), coordinator.uiState.value.txMeterIds)
+
+        // 越界请求自动夹逼到 1..6
+        coordinator.setTxMeterConfig(9, listOf(com.ic705.protocol.meter.MeterId.POWER))
+        assertEquals(6, coordinator.uiState.value.txMeterCount)
+        assertEquals(6, coordinator.uiState.value.txMeterIds.size)
     }
 }

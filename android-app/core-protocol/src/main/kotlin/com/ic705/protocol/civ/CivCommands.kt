@@ -176,6 +176,10 @@ object CivCommands {
     fun setPtt(on: Boolean, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
         frame(0x1C, 0x00, byteArrayOf(if (on) 0x01 else 0x00), to = to)
 
+    /** 0x1C 0x03：只读查询实际发射频率（5 字节小端 BCD，1 Hz 分辨率）。 */
+    fun readTxFrequency(to: Int = CivFrame.ADDRESS_IC705): CivFrame =
+        frame(0x1C, 0x03, to = to)
+
     // ---- 频谱 ----
 
     fun setScopeOn(on: Boolean, to: Int = CivFrame.ADDRESS_IC705): CivFrame =
@@ -267,9 +271,14 @@ object CivCommands {
 
     fun readOffsetFrequency(to: Int = CivFrame.ADDRESS_IC705): CivFrame = frame(0x0C, to = to)
 
+    /**
+     * 0x0D：设置中继频差值（Hz）。
+     * IC-705 规范为 3 字节小端 BCD（100 Hz 分辨率：100Hz/1kHz, 10kHz/100kHz, 1MHz/10MHz）。
+     */
     fun setOffsetFrequency(offsetHz: Long, to: Int = CivFrame.ADDRESS_IC705): CivFrame {
         require(offsetHz >= 0L) { "offsetHz must be non-negative: $offsetHz" }
-        return frame(0x0D, data = Frequency.encode(offsetHz), to = to)
+        val hundredHz = ((offsetHz + 50L) / 100L).coerceAtMost(999_999L)
+        return frame(0x0D, data = Frequency.encode(hundredHz, bytes = 3), to = to)
     }
 
     fun readToneFrequency(to: Int = CivFrame.ADDRESS_IC705): CivFrame = frame(0x1B, 0x00, to = to)
@@ -296,9 +305,9 @@ object CivCommands {
     /** 0x08 无数据：切入 Memory 存储模式。 */
     fun selectMemoryMode(to: Int = CivFrame.ADDRESS_IC705): CivFrame = frame(0x08, to = to)
 
-    /** 0x08 <2B BE BCD 信道号>：选择普通存储信道（1..109）。 */
+    /** 0x08 <2B BE BCD 信道号>：选择普通存储信道（0..99，兼容 100..109 扩展信道）。 */
     fun selectMemoryChannel(channel: Int, to: Int = CivFrame.ADDRESS_IC705): CivFrame {
-        require(channel in 1..109) { "memory channel out of range: $channel" }
+        require(channel in 0..109) { "memory channel out of range: $channel" }
         val high = Bcd.encodeByte(channel / 100)
         val low = Bcd.encodeByte(channel % 100)
         return frame(0x08, data = byteArrayOf(high, low), to = to)
@@ -320,7 +329,7 @@ object CivCommands {
         to: Int = CivFrame.ADDRESS_IC705
     ): CivFrame {
         require(group in 0..99) { "memory group out of range: $group" }
-        require(channel in 1..109) { "memory channel out of range: $channel" }
+        require(channel in 0..109) { "memory channel out of range: $channel" }
         return frame(
             0x1A,
             0x00,

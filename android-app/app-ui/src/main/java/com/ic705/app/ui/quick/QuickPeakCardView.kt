@@ -19,6 +19,7 @@ open class QuickPeakCardView @JvmOverloads constructor(
 
     var onToggleSentinel: (() -> Unit)? = null
     var onToggleAutoJump: (() -> Unit)? = null
+    var onToggleLockStrongest: (() -> Unit)? = null
     var onJumpMax: (() -> Unit)? = null
     var onJumpNext: (() -> Unit)? = null
     var onIgnorePeak: (() -> Unit)? = null
@@ -34,6 +35,8 @@ open class QuickPeakCardView @JvmOverloads constructor(
     private val sentinelLabel: TextView
     private val autoJumpButton: View
     private val autoJumpLabel: TextView
+    private val lockButton: View
+    private val lockLabel: TextView
     private val maxButton: View
     private val maxLabel: TextView
     private val nextButton: View
@@ -65,6 +68,8 @@ open class QuickPeakCardView @JvmOverloads constructor(
         sentinelLabel = checkNotNull(findViewById(R.id.quickPeakSentinelLabel))
         autoJumpButton = checkNotNull(findViewById(R.id.quickPeakAutoJumpButton))
         autoJumpLabel = checkNotNull(findViewById(R.id.quickPeakAutoJumpLabel))
+        lockButton = checkNotNull(findViewById(R.id.quickPeakLockButton))
+        lockLabel = checkNotNull(findViewById(R.id.quickPeakLockLabel))
         maxButton = checkNotNull(findViewById(R.id.quickPeakMaxButton))
         maxLabel = checkNotNull(findViewById(R.id.quickPeakMaxLabel))
         nextButton = checkNotNull(findViewById(R.id.quickPeakNextButton))
@@ -74,6 +79,7 @@ open class QuickPeakCardView @JvmOverloads constructor(
 
         sentinelButton.setOnClickListener { onToggleSentinel?.invoke() }
         autoJumpButton.setOnClickListener { onToggleAutoJump?.invoke() }
+        lockButton.setOnClickListener { onToggleLockStrongest?.invoke() }
         maxButton.setOnClickListener { onJumpMax?.invoke() }
         nextButton.setOnClickListener { onJumpNext?.invoke() }
         ignoreButton.setOnClickListener { onIgnorePeak?.invoke() }
@@ -145,18 +151,24 @@ open class QuickPeakCardView @JvmOverloads constructor(
             autoJumpLabel,
             if (autoJumpOn) R.string.quick_peak_btn_auto_jump_on else R.string.quick_peak_btn_auto_jump_off
         )
+        QuickModuleStyle.setText(
+            lockLabel,
+            if (supported && state.lockStrongest) R.string.quick_peak_btn_lock_on else R.string.quick_peak_btn_lock_off
+        )
         QuickModuleStyle.setText(maxLabel, R.string.quick_peak_btn_max)
         QuickModuleStyle.setText(nextLabel, R.string.quick_peak_btn_next)
         QuickModuleStyle.setText(ignoreLabel, R.string.quick_peak_btn_ignore)
 
         QuickModuleStyle.styleActionKey(sentinelButton, sentinelLabel, sentinelOn, isLightTheme)
         QuickModuleStyle.styleActionKey(autoJumpButton, autoJumpLabel, autoJumpOn, isLightTheme)
+        QuickModuleStyle.styleActionKey(lockButton, lockLabel, supported && state.lockStrongest, isLightTheme)
         QuickModuleStyle.styleActionKey(maxButton, maxLabel, active = false, isLightTheme = isLightTheme)
         QuickModuleStyle.styleActionKey(nextButton, nextLabel, active = false, isLightTheme = isLightTheme)
         QuickModuleStyle.styleActionKey(ignoreButton, ignoreLabel, active = false, isLightTheme = isLightTheme)
 
         setKeyEnabled(supported, sentinelButton)
         setKeyEnabled(supported, autoJumpButton)
+        setKeyEnabled(supported, lockButton)
         setKeyEnabled(supported, maxButton)
         setKeyEnabled(supported, nextButton)
         setKeyEnabled(supported, ignoreButton)

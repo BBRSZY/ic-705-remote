@@ -93,7 +93,8 @@ data class ScannerState(
     val totalEnabled: Int = 0,
     val squelchOpen: Boolean = false,
     val sMeterRaw: Int = 0,
-    val stopReason: ScannerStopReason? = null
+    val stopReason: ScannerStopReason? = null,
+    val stopDetail: String? = null
 )
 
 /**
@@ -126,12 +127,15 @@ class ChannelScannerEngine(
     private var activeConfig: ScannerConfig = config
 
     private var scanJob: Job? = null
+    private var generation: Long = 0L
     private var pttActive = false
     private var connected = true
 
-    /** 记录引擎最近一次主动调谐的频点，避免把自身切频回显误判为“手动改频”。 */
+    /** 记录引擎当前与近期主动调谐的频点及本轮扫频目标集合，避免迟到回包误判为“手动改频”。 */
     @Volatile
     private var expectedFrequencyHz: Long? = null
+    private val recentExpectedFrequencies = ArrayDeque<Long>()
+    private var targetFrequencySet: Set<Long> = emptySet()
 
     private val _state = MutableStateFlow(ScannerState())
     val state: StateFlow<ScannerState> = _state.asStateFlow()
@@ -175,18 +179,23 @@ class ChannelScannerEngine(
             }
 
             scanJob?.cancel()
+            scanJob = null
+            val runGen = ++generation
             emergencyAborted.set(false)
             expectedFrequencyHz = null
+            recentExpectedFrequencies.clear()
+            targetFrequencySet = enabled.map { it.frequencyHz }.toSet()
             _state.value = ScannerState(
                 status = ScannerStatus.SCANNING,
                 currentChannel = enabled.first(),
                 currentIndex = 0,
                 totalEnabled = enabled.size,
-                stopReason = null
+                stopReason = null,
+                stopDetail = null
             )
 
             val job = scope.launch {
-                runScanLoop(enabled)
+                runScanLoop(enabled, runGen)
             }
             scanJob = job
             return true
@@ -211,14 +220,31 @@ class ChannelScannerEngine(
         }
     }
 
-    /** 急停门禁 2：手动改频立即终止扫描（若与引擎当前目标频点一致则视为切频回显，不误杀）。 */
-    fun onManualFrequencyChanged(newFrequencyHz: Long) {
-        val active = synchronized(stateLock) {
-            _state.value.status != ScannerStatus.IDLE
+    /**
+     * 急停门禁 2：手动改频立即终止扫描。
+     * - 当 [fromUserInput] 为 false（CI-V 0x00/0x03 回包）时，忽略当前预期频点、近期 1–4 跳已发频点及
+     *   本轮扫频目标列表内的迟到回包；仅当回报频点明确处于扫频目标之外时才判定为手动拧旋钮急停。
+     * - 当 [fromUserInput] 为 true（用户在 App 内主动调频）时，无论频点是否在列表内均立即停扫。
+     */
+    fun onManualFrequencyChanged(newFrequencyHz: Long, fromUserInput: Boolean = false) {
+        val (shouldAbort, detail) = synchronized(stateLock) {
+            if (_state.value.status == ScannerStatus.IDLE) return
+            val expected = expectedFrequencyHz
+            if (!fromUserInput) {
+                if (expected == newFrequencyHz ||
+                    newFrequencyHz in recentExpectedFrequencies ||
+                    newFrequencyHz in targetFrequencySet
+                ) {
+                    return
+                }
+                true to "回报 ${formatFreqShort(newFrequencyHz)} != 预期 ${expected?.let(::formatFreqShort) ?: "-"}（不在扫频列表）"
+            } else {
+                true to "App主动改频 ${formatFreqShort(newFrequencyHz)}"
+            }
         }
-        if (!active) return
-        if (expectedFrequencyHz == newFrequencyHz) return
-        abortInternal(ScannerStopReason.MANUAL_FREQ_CHANGE)
+        if (shouldAbort) {
+            abortInternal(ScannerStopReason.MANUAL_FREQ_CHANGE, detail)
+        }
     }
 
     /** 急停门禁 3：链路断开立即终止扫描。 */
@@ -226,45 +252,95 @@ class ChannelScannerEngine(
         synchronized(stateLock) {
             connected = false
         }
-        abortInternal(ScannerStopReason.LINK_LOST)
+        abortInternal(ScannerStopReason.LINK_LOST, "链路断开")
     }
 
-    private fun abortInternal(reason: ScannerStopReason) {
+    private fun updateStateIfActive(expectedGen: Long, transform: (ScannerState) -> ScannerState): Boolean {
         synchronized(stateLock) {
-            emergencyAborted.set(true)
-            expectedFrequencyHz = null
-            scanJob?.cancel()
-            scanJob = null
-            if (_state.value.status != ScannerStatus.IDLE || _state.value.stopReason == null) {
-                _state.value = _state.value.copy(
-                    status = ScannerStatus.IDLE,
-                    stopReason = reason
-                )
+            if (generation != expectedGen || emergencyAborted.get()) {
+                return false
+            }
+            _state.value = transform(_state.value)
+            return true
+        }
+    }
+
+    private fun isRunActive(expectedGen: Long): Boolean =
+        synchronized(stateLock) { generation == expectedGen && !emergencyAborted.get() }
+
+    private fun recordExpectedFrequency(runGen: Long, freqHz: Long) {
+        synchronized(stateLock) {
+            if (generation != runGen || emergencyAborted.get()) return
+            expectedFrequencyHz = freqHz
+            recentExpectedFrequencies.remove(freqHz)
+            recentExpectedFrequencies.addLast(freqHz)
+            while (recentExpectedFrequencies.size > RECENT_EXPECTED_LIMIT) {
+                recentExpectedFrequencies.removeFirst()
             }
         }
     }
 
-    private suspend fun runScanLoop(enabled: List<FavoriteChannel>) {
+    private fun abortInternal(reason: ScannerStopReason, detail: String? = null) {
+        synchronized(stateLock) {
+            generation++
+            emergencyAborted.set(true)
+            expectedFrequencyHz = null
+            recentExpectedFrequencies.clear()
+            targetFrequencySet = emptySet()
+            scanJob?.cancel()
+            scanJob = null
+            _state.value = _state.value.copy(
+                status = ScannerStatus.IDLE,
+                stopReason = reason,
+                stopDetail = detail
+            )
+        }
+    }
+
+    private fun abortIfGeneration(expectedGen: Long, reason: ScannerStopReason, detail: String? = null) {
+        synchronized(stateLock) {
+            if (generation != expectedGen) return
+            generation++
+            emergencyAborted.set(true)
+            expectedFrequencyHz = null
+            recentExpectedFrequencies.clear()
+            targetFrequencySet = emptySet()
+            scanJob?.cancel()
+            scanJob = null
+            _state.value = _state.value.copy(
+                status = ScannerStatus.IDLE,
+                stopReason = reason,
+                stopDetail = detail
+            )
+        }
+    }
+
+    private suspend fun runScanLoop(enabled: List<FavoriteChannel>, runGen: Long) {
         var index = 0
         var previousChannel: FavoriteChannel? = null
         try {
-            while (!emergencyAborted.get()) {
+            while (isRunActive(runGen)) {
                 val cfg = activeConfig
                 val channel = enabled[index]
-                expectedFrequencyHz = channel.frequencyHz
-                _state.value = _state.value.copy(
-                    status = ScannerStatus.SCANNING,
-                    currentChannel = channel,
-                    currentIndex = index,
-                    totalEnabled = enabled.size,
-                    squelchOpen = false,
-                    sMeterRaw = 0
-                )
+                recordExpectedFrequency(runGen, channel.frequencyHz)
+                if (!updateStateIfActive(runGen) {
+                        it.copy(
+                            status = ScannerStatus.SCANNING,
+                            currentChannel = channel,
+                            currentIndex = index,
+                            totalEnabled = enabled.size,
+                            squelchOpen = false,
+                            sMeterRaw = 0
+                        )
+                    }
+                ) {
+                    break
+                }
 
                 val tuned = port.tuneToChannel(channel)
-                if (emergencyAborted.get()) break
+                if (!isRunActive(runGen)) break
                 if (!tuned) {
-                    abortInternal(ScannerStopReason.TUNE_FAILED)
+                    abortIfGeneration(runGen, ScannerStopReason.TUNE_FAILED, "调谐 ${channel.name} (${formatFreqShort(channel.frequencyHz)}) 失败")
                     break
                 }
 
@@ -275,54 +351,62 @@ class ChannelScannerEngine(
                     )
                 val waitMs = cfg.dwellTimeMs + if (needsRelayWait) cfg.crossBandExtraWaitMs else 0L
                 delay(waitMs)
-                if (emergencyAborted.get()) break
+                if (!isRunActive(runGen)) break
 
                 previousChannel = channel
 
-                var signalDetected = sampleSignal(cfg).detected
+                var signalDetected = sampleSignal(cfg, runGen).detected
                 if (!signalDetected && !cfg.fastAdvanceOnClear) {
                     val dwellEndMs = clock() + cfg.dwellTimeMs
-                    while (!emergencyAborted.get() && clock() < dwellEndMs) {
+                    while (isRunActive(runGen) && clock() < dwellEndMs) {
                         delay(cfg.pollIntervalMs)
-                        if (emergencyAborted.get()) break
-                        if (sampleSignal(cfg).detected) {
+                        if (!isRunActive(runGen)) break
+                        if (sampleSignal(cfg, runGen).detected) {
                             signalDetected = true
                             break
                         }
                     }
                 }
 
-                if (emergencyAborted.get()) break
+                if (!isRunActive(runGen)) break
 
                 if (signalDetected) {
-                    holdUntilSignalGone(channel, index, enabled.size)
+                    holdUntilSignalGone(channel, index, enabled.size, runGen)
                 }
 
-                if (emergencyAborted.get()) break
+                if (!isRunActive(runGen)) break
                 index = (index + 1) % enabled.size
             }
         } catch (_: CancellationException) {
             // 正常取消或急停取消
+        } catch (t: Throwable) {
+            abortIfGeneration(runGen, ScannerStopReason.TUNE_FAILED, "扫频异常退出: ${t.javaClass.simpleName}")
         }
     }
 
     private suspend fun holdUntilSignalGone(
         channel: FavoriteChannel,
         index: Int,
-        totalEnabled: Int
+        totalEnabled: Int,
+        runGen: Long
     ) {
-        _state.value = _state.value.copy(
-            status = ScannerStatus.HOLDING,
-            currentChannel = channel,
-            currentIndex = index,
-            totalEnabled = totalEnabled
-        )
+        if (!updateStateIfActive(runGen) {
+                it.copy(
+                    status = ScannerStatus.HOLDING,
+                    currentChannel = channel,
+                    currentIndex = index,
+                    totalEnabled = totalEnabled
+                )
+            }
+        ) {
+            return
+        }
 
         var signalLostSinceMs: Long? = null
-        while (!emergencyAborted.get()) {
+        while (isRunActive(runGen)) {
             val cfg = activeConfig
-            val sample = sampleSignal(cfg)
-            if (emergencyAborted.get()) break
+            val sample = sampleSignal(cfg, runGen)
+            if (!isRunActive(runGen)) break
 
             val now = clock()
             if (sample.detected) {
@@ -339,13 +423,13 @@ class ChannelScannerEngine(
 
     private data class SignalSample(val detected: Boolean)
 
-    private suspend fun sampleSignal(activeConfig: ScannerConfig): SignalSample {
+    private suspend fun sampleSignal(activeConfig: ScannerConfig, runGen: Long): SignalSample {
         val squelch = if (activeConfig.useSquelchStatus) {
             port.readSquelchOpen(activeConfig.squelchTimeoutMs) ?: false
         } else {
             false
         }
-        if (emergencyAborted.get()) return SignalSample(false)
+        if (!isRunActive(runGen)) return SignalSample(false)
 
         val bySquelch = activeConfig.useSquelchStatus && squelch
         // 静噪已打开时直接判定有信号，无需再多发一次 S 表查询
@@ -354,15 +438,33 @@ class ChannelScannerEngine(
         } else {
             0
         }
-        if (emergencyAborted.get()) return SignalSample(false)
+        if (!isRunActive(runGen)) return SignalSample(false)
 
         val byMeter = activeConfig.useSMeterThreshold && sMeter >= activeConfig.sMeterThresholdRaw
         val detected = bySquelch || byMeter
 
-        _state.value = _state.value.copy(
-            squelchOpen = squelch,
-            sMeterRaw = sMeter
-        )
+        updateStateIfActive(runGen) {
+            it.copy(
+                squelchOpen = squelch,
+                sMeterRaw = sMeter
+            )
+        }
         return SignalSample(detected)
+    }
+
+    private fun formatFreqShort(hz: Long): String {
+        val raw = String.format(java.util.Locale.US, "%.6f", hz / 1_000_000.0).trimEnd('0')
+        val dot = raw.indexOf('.')
+        val decimals = if (dot >= 0) raw.length - dot - 1 else 0
+        val padded = when {
+            dot < 0 -> "$raw.000"
+            decimals < 3 -> raw + "0".repeat(3 - decimals)
+            else -> raw
+        }
+        return "$padded MHz"
+    }
+
+    companion object {
+        private const val RECENT_EXPECTED_LIMIT = 4
     }
 }

@@ -1,8 +1,12 @@
 package com.ic705.protocol.transport
 
 import com.ic705.protocol.civ.CivFrame
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+private val EMPTY_LINK_RTT_FLOW: StateFlow<Int?> = MutableStateFlow<Int?>(null).asStateFlow()
 
 /** 链路状态。UI 与发射守护都只认这几个状态，不允许各自造一套布尔标志。 */
 enum class LinkState {
@@ -94,6 +98,13 @@ interface RadioTransport {
      */
     val radioCivAddress: Int
         get() = CivFrame.ADDRESS_IC705
+
+    /**
+     * 平滑后的链路往返延迟（毫秒，基于单调时钟）。
+     * 仅 Wi-Fi UDP 在线时输出非空值；蓝牙 SPP 或未连接时为 null。
+     */
+    val linkRttMs: StateFlow<Int?>
+        get() = EMPTY_LINK_RTT_FLOW
 
     /** 建立连接。返回 true 表示已经到达 [LinkState.READY]。 */
     suspend fun connect(config: TransportConfig): Boolean

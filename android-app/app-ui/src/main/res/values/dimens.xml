@@ -65,6 +65,7 @@
     <dimen name="ic705_set_row_min_height">54dp</dimen>
 
     <item name="ic705_meter_text_scale" format="float" type="dimen">1.0</item>
+    <item name="ic705_meter_window_height_scale" format="float" type="dimen">1.0</item>
     <item name="ic705_meter_rx_fill_boost" format="float" type="dimen">1.0</item>
     <item name="ic705_scope_controls_weight" format="float" type="dimen">2.0</item>
 </resources>

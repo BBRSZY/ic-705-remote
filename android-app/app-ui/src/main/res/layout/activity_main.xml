@@ -33,6 +33,20 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/linkRttText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text=""
+            android:textColor="@color/ic705_connected_green"
+            android:textSize="@dimen/ic705_caption_text_size"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/linkCapText"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -313,6 +327,21 @@
         android:layout_height="wrap_content">
 
         <TextView
+            android:id="@+id/appChannelBannerText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingBottom="2dp"
+            android:singleLine="true"
+            android:textColor="@color/ic705_cyan_glow"
+            android:textSize="@dimen/ic705_caption_text_size"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/frequencyText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -329,7 +358,7 @@
             app:autoSizeStepGranularity="2sp"
             app:autoSizeTextType="uniform" />
 
-        <!-- 模式行：模式(ICOM蓝)、FIL1、VFO、VFO A、SPLIT、波段(暗炭灰金属) -->
+        <!-- 模式行：模式(ICOM蓝)、FIL1、VFO/MEMO、VFO A、SPLIT、波段、CH（App信道库） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -341,9 +370,11 @@
                 style="@style/Ic705MainCompactButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="3dp"
-                android:layout_weight="1.15"
+                android:layout_marginEnd="2dp"
+                android:layout_weight="0.86"
                 android:background="@drawable/bg_btn_icom_blue"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:singleLine="true"
                 android:text="USB"
                 app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
@@ -356,8 +387,10 @@
                 style="@style/Ic705MainCompactButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="3dp"
-                android:layout_weight="0.85"
+                android:layout_marginEnd="2dp"
+                android:layout_weight="0.78"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:singleLine="true"
                 android:text="FIL1"
                 app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
@@ -370,8 +403,10 @@
                 style="@style/Ic705MainCompactButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="3dp"
-                android:layout_weight="0.95"
+                android:layout_marginEnd="2dp"
+                android:layout_weight="0.88"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:singleLine="true"
                 android:text="VFO"
                 app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
@@ -384,8 +419,10 @@
                 style="@style/Ic705MainCompactButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="3dp"
-                android:layout_weight="0.95"
+                android:layout_marginEnd="2dp"
+                android:layout_weight="0.94"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:singleLine="true"
                 android:text="VFO A"
                 app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
@@ -398,8 +435,10 @@
                 style="@style/Ic705MainCompactButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="3dp"
-                android:layout_weight="0.9"
+                android:layout_marginEnd="2dp"
+                android:layout_weight="1.10"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:singleLine="true"
                 android:text="SPLIT"
                 app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
@@ -412,9 +451,27 @@
                 style="@style/Ic705MainCompactButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="0.9"
+                android:layout_marginEnd="2dp"
+                android:layout_weight="0.78"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:singleLine="true"
                 android:text="波段"
+                app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
+                app:autoSizeMinTextSize="10sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <Button
+                android:id="@+id/appChannelQuickButton"
+                style="@style/Ic705MainCompactButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="0.66"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:singleLine="true"
+                android:text="CH"
                 app:autoSizeMaxTextSize="@dimen/ic705_btn_text_size"
                 app:autoSizeMinTextSize="10sp"
                 app:autoSizeStepGranularity="1sp"

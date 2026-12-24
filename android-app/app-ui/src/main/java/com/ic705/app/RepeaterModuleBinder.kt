@@ -27,7 +27,15 @@ object RepeaterModuleBinder {
     }
 
     fun formatRepeaterSummary(state: RadioUiState): String {
-        val modeLabel = if (state.memoryMode) "MEMO CH${state.memoryChannel}" else "VFO"
+        val modeLabel = when {
+            state.memoryMode -> "MEMO CH${state.memoryChannel}"
+            state.isAppChannelMode -> {
+                val grp = state.activeAppGroup?.name
+                val ch = state.activeAppChannel?.name
+                if (!grp.isNullOrBlank() && !ch.isNullOrBlank()) "APP $grp·$ch" else "APP CH"
+            }
+            else -> "VFO"
+        }
         val offsetMhz = String.format(Locale.US, "%.3fM", state.offsetHz / 1_000_000.0)
         val toneLabel = when (state.toneMode) {
             ToneMode.OFF -> "OFF"
@@ -118,6 +126,13 @@ object RepeaterModuleBinder {
         binding.repeaterCtcssPickButton.text = "CTCSS: ${RepeaterPresets.formatCtcss(s.toneTenthsHz)}"
         binding.repeaterDtcsPickButton.text = "DTCS: ${s.dtcsCode.toString().padStart(3, '0')}"
         binding.repeaterDtcsPolarityButton.text = s.dtcsPolarity.label
+
+        val formattedOffset = String.format(Locale.US, "%.3f", s.offsetHz / 1_000_000.0)
+        if (!binding.repeaterOffsetInput.hasFocus() &&
+            binding.repeaterOffsetInput.text.toString() != formattedOffset
+        ) {
+            binding.repeaterOffsetInput.setText(formattedOffset)
+        }
     }
 
     private fun setActive(button: Button, active: Boolean) {

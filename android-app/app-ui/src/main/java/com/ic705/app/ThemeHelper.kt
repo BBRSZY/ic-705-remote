@@ -57,6 +57,7 @@ object ThemeHelper {
             R.id.subpageLogsCard,
             R.id.physicalKeysModuleCard,
             R.id.repeaterModuleCard,
+            R.id.channelLibraryRepeaterCard,
             R.id.txTailModuleCard,
             R.id.mainModulesCard,
             R.id.featureQuickActionsContainer -> view.setBackgroundResource(R.drawable.bg_light_control_panel)
@@ -207,7 +208,8 @@ object ThemeHelper {
 
     private fun recolorTextViewForLight(context: Context, tv: TextView) {
         if (tv.id == R.id.txStatusBadge || tv.id == R.id.rxStatusBadge ||
-            tv.id == R.id.keepAliveWarningText || tv.id == R.id.audioWarningText
+            tv.id == R.id.keepAliveWarningText || tv.id == R.id.audioWarningText ||
+            tv.id == R.id.linkRttText
         ) {
             return
         }
@@ -224,6 +226,7 @@ object ThemeHelper {
                 return
             }
             R.id.mdc1200StatusText,
+            R.id.appChannelBannerText,
             R.id.expPerfText -> {
                 tv.setTextColor(ContextCompat.getColor(context, R.color.ic705_light_cyan_dark))
                 return

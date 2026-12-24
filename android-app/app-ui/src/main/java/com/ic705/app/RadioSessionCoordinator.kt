@@ -32,7 +32,12 @@ import com.ic705.protocol.civ.MemoryChannelInfo
 import com.ic705.protocol.civ.Mode
 import com.ic705.protocol.civ.ToneMode
 import com.ic705.protocol.civ.VfoModeState
+import com.ic705.protocol.favorites.ChannelGroup
+import com.ic705.protocol.favorites.ChannelLibrary
+import com.ic705.protocol.favorites.ChannelLibraryJson
+import com.ic705.protocol.favorites.ChannelScanScope
 import com.ic705.protocol.favorites.FavoriteChannel
+import com.ic705.protocol.favorites.RepeaterDuplexMath
 import com.ic705.protocol.mdc1200.Mdc1200Decoder
 import com.ic705.protocol.mdc1200.Mdc1200Encoder
 import com.ic705.protocol.mdc1200.Mdc1200Packet
@@ -119,6 +124,26 @@ data class QsoRecordingItem(
     val durationSec: Long
 )
 
+/**
+ * 编辑窗「从当前电台读取」返回的完整快照（MEMO 走 1A 00 + 实时补查，VFO 串行查全 0x03/0x26/0x0F/0x0C/0x16/0x1B）。
+ */
+data class RadioChannelSnapshot(
+    val frequencyHz: Long,
+    val mode: Mode,
+    val filter: FilterSlot,
+    val dataMode: Boolean,
+    val duplex: DuplexMode,
+    val offsetHz: Long,
+    val toneMode: ToneMode,
+    val toneTenthsHz: Int,
+    val dtcsCode: Int,
+    val dtcsPolarity: DtcsPolarity,
+    val name: String = "",
+    val fromMemoryMode: Boolean = false,
+    val liveRepliesReceived: Int = 0,
+    val txFrequencyHz: Long? = null
+)
+
 data class SpectrumPeakSummary(
     val frequencyHz: Long,
     val amplitude: Int,
@@ -135,9 +160,17 @@ enum class PeakWindowStrategy(val id: String, val label: String) {
     }
 }
 
+enum class AppChannelToggleResult {
+    ENTERED,
+    EXITED,
+    EMPTY_LIBRARY,
+    NOT_CONNECTED
+}
+
 data class RadioUiState(
     val linkState: LinkState = LinkState.DISCONNECTED,
     val transportKind: TransportKind? = null,
+    val linkRttMs: Int? = null,
     val capabilities: TransportCapabilities = TransportCapabilities(audio = false, scope = false),
     val radioCivAddress: Int = CivFrame.ADDRESS_IC705,
     val frequencyHz: Long? = null,
@@ -184,7 +217,7 @@ data class RadioUiState(
     ),
     val wakeLockHeld: Boolean = false,
     val batteryOptimizationIgnored: Boolean = false,
-    val showMeters: Boolean = false,
+    val showMeters: Boolean = true,
     val txMeterCount: Int = 2,
     val txMeterIds: List<MeterId> = listOf(MeterId.POWER, MeterId.SWR),
     val showScope: Boolean = true,
@@ -194,6 +227,7 @@ data class RadioUiState(
     val showQuickPeak: Boolean = true,
     val showQuickReplay: Boolean = true,
     val showQuickVoiceSlots: Boolean = true,
+    val mainModuleOrder: List<MainPanelModule> = MainPanelModule.DEFAULT_ORDER,
     val controlLevelCount: Int = 4,
     val controlLevelItems: List<ControlLevelItem> = ControlLevelItem.entries,
     val showMainStatusBar: Boolean = true,
@@ -204,7 +238,7 @@ data class RadioUiState(
     val scopeFps: Int = 20,
     val lastTransportKind: TransportKind = TransportKind.WIFI_UDP,
     val touchPttToggleMode: Boolean = false,
-    val micPrewarmEnabled: Boolean = false,
+    val micPrewarmEnabled: Boolean = true,
     val txAudioSourceMode: TxAudioSourceKind = TxAudioSourceKind.MIC,
     val txBridgeGainDb: Int = 0,
     val localAudioFileUri: String? = null,
@@ -227,14 +261,24 @@ data class RadioUiState(
     val toneTenthsHz: Int = 885,
     val dtcsCode: Int = 23,
     val dtcsPolarity: DtcsPolarity = DtcsPolarity.NORMAL_NORMAL,
+    val channelLibrary: ChannelLibrary = ChannelLibrary(),
+    val activeAppChannelId: String? = null,
+    val activeAppGroupId: String? = null,
+    val appChannelPrimaryDisplay: AppChannelPrimaryDisplay = AppChannelPrimaryDisplay.CHANNEL_NAME,
+    val scanScope: ChannelScanScope = ChannelScanScope.CURRENT_GROUP,
     val favorites: List<FavoriteChannel> = emptyList(),
     val scannerState: ScannerState = ScannerState(),
     val scanSpeedPreset: ScanSpeedPreset = ScanSpeedPreset.TURBO,
     val replayState: ReplayState = ReplayState.IDLE,
+    val replayElapsedMs: Long = 0L,
+    val replayTotalMs: Long = 0L,
+    val ringBufferAvailableSec: Int = 0,
     val isQsoRecording: Boolean = false,
     val qsoRecordingFileName: String? = null,
     val qsoRecordingDurationMs: Long = 0L,
     val qsoRecordings: List<QsoRecordingItem> = emptyList(),
+    val qsoTotalSizeBytes: Long = 0L,
+    val qsoStorageWarning: String? = null,
     val swrSweepState: SwrSweepState = SwrSweepState(),
     val spectrumPeaks: List<SpectrumPeakSummary> = emptyList(),
     val peakThresholdDelta: Int = SpectrumPeakDetector.DEFAULT_THRESHOLD_DELTA,
@@ -243,7 +287,12 @@ data class RadioUiState(
     val sentinelEnabled: Boolean = false,
     val sentinelAutoJumpEnabled: Boolean = false,
     val sentinelSquelchHolding: Boolean = false,
-    val sentinelAutoRecordEnabled: Boolean = true,
+    val sentinelAutoRecordEnabled: Boolean = false,
+    val peakLockStrongest: Boolean = false,
+    val lockedPeakFrequencyHz: Long? = null,
+    val peakDwellSeconds: Int = AppSettingsStore.DEFAULT_PEAK_DWELL_SECONDS,
+    val peakDwellRemainingSec: Int = 0,
+    val peakDwellPausedBySquelch: Boolean = false,
     val sentinelStatusText: String = "未开启",
     val ignoredPeakCount: Int = 0,
     val ignoredPeakMaxRemainingSec: Int = 0,
@@ -256,7 +305,25 @@ data class RadioUiState(
     val reconnectAttempt: Int = 0,
     val reconnectNextDelaySec: Int = 0,
     val reconnectStatusText: String? = null
-)
+) {
+    /** 当前是否处于 App 内置信道模式（底层电台运行在 VFO，与机内只读 MEMO 互斥）。 */
+    val isAppChannelMode: Boolean
+        get() = !memoryMode && activeAppChannelId != null
+
+    val activeAppChannel: FavoriteChannel?
+        get() = if (isAppChannelMode) {
+            activeAppChannelId?.let { channelLibrary.findChannel(it) }
+                ?: activeAppChannelId?.let { id -> favorites.firstOrNull { it.id == id } }
+        } else {
+            null
+        }
+
+    val activeAppGroup: ChannelGroup?
+        get() {
+            val gid = activeAppChannel?.groupId ?: activeAppGroupId ?: return null
+            return channelLibrary.findGroup(gid)
+        }
+}
 
 /**
  * 阶段 3/4 会话协调器：统一收拢传输链路、CI-V 轮询、频谱拼包、多用表、`TxController` 状态机
@@ -272,7 +339,9 @@ class RadioSessionCoordinator(
     private val audioEngine: HalfDuplexAudioEngine? = HalfDuplexAudioEngine(),
     hardwareKeyPolicy: HardwareKeyPolicy = HardwareKeyPolicy.BODYCAM_DSJ_HECH1A1,
     private val supportsBluetoothVoice: Boolean = false,
-    private val supportsBluetoothLocalFileTx: Boolean = false
+    private val supportsBluetoothLocalFileTx: Boolean = false,
+    private val txMeterMinCount: Int = 2,
+    private val txMeterMaxCount: Int = 3
 ) {
     private val txController = TxController(safetyConfig, clock)
     private val meterPoller = MeterPoller()
@@ -292,6 +361,7 @@ class RadioSessionCoordinator(
     var onStickyFreqBarChanged: ((Boolean) -> Unit)? = null
     var onControlsVisibilityChanged: ((ControlsItemVisibility) -> Unit)? = null
     var onLowPerformanceModeChanged: ((Boolean) -> Unit)? = null
+    var onMainModuleOrderChanged: ((List<MainPanelModule>) -> Unit)? = null
     var onScopeFpsChanged: ((Int) -> Unit)? = null
     var onMicPrewarmChanged: ((Boolean) -> Unit)? = null
     var onTxAudioSourceChanged: ((RadioUiState) -> Unit)? = null
@@ -302,10 +372,15 @@ class RadioSessionCoordinator(
     var onSelectedTxAudioSlotChanged: ((Int) -> Unit)? = null
     var onBeforeDisconnect: (suspend (TransportKind?) -> Unit)? = null
     var onFavoritesChanged: ((List<FavoriteChannel>) -> Unit)? = null
+    var onChannelLibraryChanged: ((ChannelLibrary) -> Unit)? = null
     var onScanSpeedChanged: ((ScanSpeedPreset) -> Unit)? = null
+    var onScanScopeChanged: ((ChannelScanScope) -> Unit)? = null
     var onPeakThresholdDeltaChanged: ((Int) -> Unit)? = null
     var onPeakWindowStrategyChanged: ((PeakWindowStrategy) -> Unit)? = null
     var onSentinelAutoJumpChanged: ((Boolean) -> Unit)? = null
+    var onSentinelAutoRecordChanged: ((Boolean) -> Unit)? = null
+    var onPeakDwellSecondsChanged: ((Int) -> Unit)? = null
+    var onAppChannelPrimaryDisplayChanged: ((AppChannelPrimaryDisplay) -> Unit)? = null
     var onTxTailPrefsChanged: ((TxTailPrefs) -> Unit)? = null
     var onAutoReconnectChanged: ((Boolean) -> Unit)? = null
     var transportFactory: ((TransportConfig) -> RadioTransport?)? = null
@@ -358,6 +433,48 @@ class RadioSessionCoordinator(
 
     @Volatile
     private var pendingVfoModeDeferred: CompletableDeferred<VfoModeState>? = null
+
+    @Volatile
+    private var pendingDuplexDeferred: CompletableDeferred<DuplexMode>? = null
+
+    @Volatile
+    private var pendingOffsetDeferred: CompletableDeferred<Long>? = null
+
+    @Volatile
+    private var pendingToneFuncSub: Int? = null
+
+    @Volatile
+    private var pendingToneFuncDeferred: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    private var pendingToneFreqDeferred: CompletableDeferred<Int>? = null
+
+    @Volatile
+    private var pendingTsqlFreqDeferred: CompletableDeferred<Int>? = null
+
+    @Volatile
+    private var pendingDtcsDeferred: CompletableDeferred<Pair<Int, DtcsPolarity>>? = null
+
+    @Volatile
+    private var pendingMemoryChannelDeferred: CompletableDeferred<MemoryChannelInfo>? = null
+
+    @Volatile
+    private var pendingTxFreqDeferred: CompletableDeferred<Long>? = null
+
+    @Volatile
+    private var activeDiagCmd: Int? = null
+
+    @Volatile
+    private var activeDiagSub: Int? = null
+
+    @Volatile
+    private var activeDiagRawHex: String? = null
+
+    @Volatile
+    private var activeDiagAckNg: String? = null
+
+    @Volatile
+    private var activeDiagNgDeferred: CompletableDeferred<Unit>? = null
 
     @Volatile
     private var pendingRfPowerDeferred: CompletableDeferred<Int>? = null
@@ -524,12 +641,17 @@ class RadioSessionCoordinator(
     private val sentinelJumpInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private var lastManualPeakOpMs: Long = 0L
     private var manualOverrideUntilMs: Long = 0L
+    private var peakDwellActive: Boolean = false
+    private var peakDwellRemainingMs: Long = 0L
+    private var peakDwellLastTickMs: Long = 0L
+    private var peakDwellTargetHz: Long? = null
     private var lastScopeSweep: ScopeSweep? = null
     private var lastPeakProcessMs: Long = 0L
     private var lastSentinelJumpDispatchedMs: Long = 0L
     private var cachedScopeModeBeforeAutoScrollF: ScopeMode? = null
     private var lastScopeOutOfRange: Boolean = false
     private var lastScopeModeCommandMs: Long = 0L
+    private var lastScopeSpanCommandMs: Long = 0L
     private var activePlanAEdge4Window: ScopeFixedEdgeWindow? = null
     private var lastPlanAEdge4UpdateMs: Long = 0L
     private var peakWindowSessionActive: Boolean = false
@@ -625,7 +747,13 @@ class RadioSessionCoordinator(
     private var pollJob: Job? = null
     private var txTickerJob: Job? = null
     private var memoryScanJob: Job? = null
+    private var appChannelTuneJob: Job? = null
+    private var lastActivatedAppChannelId: String? = null
+    private var repeaterApplyJob: Job? = null
     private var holdRepeatJob: Job? = null
+
+    @Volatile
+    private var suppressNextUserStopRepeaterApply: Boolean = false
 
     @Volatile
     private var preferredCivAddress: Int? = null
@@ -665,6 +793,7 @@ class RadioSessionCoordinator(
     val logs: SharedFlow<String> = _logs.asSharedFlow()
 
     init {
+        sentinelEngine.recorderEnabled = _uiState.value.sentinelAutoRecordEnabled
         scannerEngine.setLinkConnected(false)
         swrSweepEngine.setLinkConnected(false)
         deltaFScanEngine.setLinkConnected(false)
@@ -717,14 +846,49 @@ class RadioSessionCoordinator(
             var lastStatus: ScannerStatus? = null
             var lastHoldId: String? = null
             scannerEngine.state.collect { st ->
+                // 防御性过滤：引擎已被急停/切换至 IDLE 时，丢弃通道里可能残留的旧 SCANNING/HOLDING 快照
+                if (st.status != ScannerStatus.IDLE && scannerEngine.state.value.status == ScannerStatus.IDLE) {
+                    return@collect
+                }
                 _uiState.value = _uiState.value.copy(scannerState = st)
+                // 进入 SCANNING 时自动暂停 27 11 01 频谱推流；回到 HOLDING / IDLE 时自动恢复
+                if (lastStatus != st.status &&
+                    (lastStatus == ScannerStatus.SCANNING || st.status == ScannerStatus.SCANNING)
+                ) {
+                    syncScopeSubscriptionIfNeeded()
+                }
                 if (st.status == ScannerStatus.HOLDING && st.currentChannel?.id != lastHoldId) {
-                    lastHoldId = st.currentChannel?.id
-                    emitLog("[扫频] 驻留：${st.currentChannel?.name ?: ""} (${st.currentChannel?.frequencyHz ?: 0} Hz)")
+                    val holdCh = st.currentChannel
+                    lastHoldId = holdCh?.id
+                    if (holdCh != null) {
+                        lastActivatedAppChannelId = holdCh.id
+                        _uiState.value = _uiState.value.copy(
+                            memoryMode = false,
+                            activeAppChannelId = holdCh.id,
+                            activeAppGroupId = holdCh.groupId
+                        )
+                        launchRepeaterApply(holdCh)
+                    }
+                    emitLog("[扫频] 驻留：${holdCh?.name ?: ""} (${holdCh?.frequencyHz ?: 0} Hz)")
                 } else if (st.status != ScannerStatus.HOLDING) {
+                    if (lastHoldId != null && st.stopReason != ScannerStopReason.USER_STOP) {
+                        repeaterApplyJob?.cancel()
+                        repeaterApplyJob = null
+                    }
                     lastHoldId = null
                 }
                 if (lastStatus != null && lastStatus != ScannerStatus.IDLE && st.status == ScannerStatus.IDLE) {
+                    val skipApply = suppressNextUserStopRepeaterApply
+                    suppressNextUserStopRepeaterApply = false
+                    if (st.stopReason == ScannerStopReason.USER_STOP && st.currentChannel != null && !skipApply) {
+                        val stopCh = st.currentChannel!!
+                        _uiState.value = _uiState.value.copy(
+                            memoryMode = false,
+                            activeAppChannelId = stopCh.id,
+                            activeAppGroupId = stopCh.groupId
+                        )
+                        launchRepeaterApply(stopCh)
+                    }
                     val reasonLabel = when (st.stopReason) {
                         ScannerStopReason.PTT_PRESSED -> "PTT发射急停"
                         ScannerStopReason.MANUAL_FREQ_CHANGE -> "手动改频终止"
@@ -734,7 +898,8 @@ class RadioSessionCoordinator(
                         ScannerStopReason.TUNE_FAILED -> "调谐失败"
                         null -> "已停止"
                     }
-                    emitLog("[扫频] $reasonLabel")
+                    val detailSuffix = st.stopDetail?.takeIf { it.isNotBlank() }?.let { "（$it）" } ?: ""
+                    emitLog("[扫频] $reasonLabel$detailSuffix")
                 }
                 lastStatus = st.status
             }
@@ -743,6 +908,17 @@ class RadioSessionCoordinator(
             scope.launch {
                 audioEngine.replayController.state.collect { rState ->
                     _uiState.value = _uiState.value.copy(replayState = rState)
+                }
+            }
+            scope.launch {
+                audioEngine.replayProgress.collect { prog ->
+                    val prev = _uiState.value
+                    if (prev.replayElapsedMs != prog.elapsedMs || prev.replayTotalMs != prog.totalMs) {
+                        _uiState.value = prev.copy(
+                            replayElapsedMs = prog.elapsedMs,
+                            replayTotalMs = prog.totalMs
+                        )
+                    }
                 }
             }
             scope.launch {
@@ -811,7 +987,9 @@ class RadioSessionCoordinator(
                     onBeforeDisconnect?.invoke(_uiState.value.transportKind)
                 }
             }
-            oldTransport?.disconnect()
+            withTimeoutOrNull(OLD_DISCONNECT_TIMEOUT_MS) {
+                oldTransport?.disconnect()
+            }
             collectJob?.cancel()
             collectJob = null
             hardwarePtt.resetPressedState()
@@ -833,6 +1011,7 @@ class RadioSessionCoordinator(
             _uiState.value = _uiState.value.copy(
                 linkState = if (fromReconnect) LinkState.RECONNECTING else LinkState.DISCOVERING,
                 transportKind = newTransport.kind,
+                linkRttMs = null,
                 lastTransportKind = newTransport.kind,
                 capabilities = newTransport.capabilities,
                 radioCivAddress = preferredCivAddress ?: newTransport.radioCivAddress,
@@ -854,6 +1033,11 @@ class RadioSessionCoordinator(
                             reconnectJob?.isActive == true
                         _uiState.value = _uiState.value.copy(
                             linkState = state,
+                            linkRttMs = if (state == LinkState.READY && newTransport.kind == TransportKind.WIFI_UDP) {
+                                _uiState.value.linkRttMs
+                            } else {
+                                null
+                            },
                             radioCivAddress = preferredCivAddress ?: newTransport.radioCivAddress,
                             reconnectStatusText = if (shouldKeepReconnectState) {
                                 _uiState.value.reconnectStatusText
@@ -928,6 +1112,22 @@ class RadioSessionCoordinator(
                     newTransport.heartbeats.collect { atMs ->
                         lastLinkActivityAtMs = maxOf(lastLinkActivityAtMs, clock(), atMs)
                         txController.onHeartbeat(atMs)
+                    }
+                }
+                launch {
+                    newTransport.linkRttMs.collect { rtt ->
+                        if (transport !== newTransport) return@collect
+                        val effective = if (
+                            _uiState.value.linkState == LinkState.READY &&
+                            newTransport.kind == TransportKind.WIFI_UDP
+                        ) {
+                            rtt
+                        } else {
+                            null
+                        }
+                        if (_uiState.value.linkRttMs != effective) {
+                            _uiState.value = _uiState.value.copy(linkRttMs = effective)
+                        }
                     }
                 }
                 launch {
@@ -1124,6 +1324,7 @@ class RadioSessionCoordinator(
         syncTxStateToUi()
         _uiState.value = _uiState.value.copy(
             linkState = LinkState.DISCONNECTED,
+            linkRttMs = null,
             reconnectAttempt = 0,
             reconnectNextDelaySec = 0,
             reconnectStatusText = null
@@ -1453,6 +1654,25 @@ class RadioSessionCoordinator(
         _uiState.value = _uiState.value.copy(lastTransportKind = kind)
     }
 
+    fun setMainModuleOrder(order: List<MainPanelModule>, persist: Boolean = true) {
+        val normalized = MainPanelModule.normalizeOrder(order.map { it.id })
+        if (_uiState.value.mainModuleOrder == normalized) return
+        _uiState.value = _uiState.value.copy(mainModuleOrder = normalized)
+        if (persist) onMainModuleOrderChanged?.invoke(normalized)
+    }
+
+    fun moveMainModuleUp(module: MainPanelModule) {
+        setMainModuleOrder(MainPanelModule.moveUp(_uiState.value.mainModuleOrder, module))
+    }
+
+    fun moveMainModuleDown(module: MainPanelModule) {
+        setMainModuleOrder(MainPanelModule.moveDown(_uiState.value.mainModuleOrder, module))
+    }
+
+    fun resetMainModuleOrder() {
+        setMainModuleOrder(MainPanelModule.DEFAULT_ORDER)
+    }
+
     fun setTouchPttToggleMode(enabled: Boolean) {
         val prev = _uiState.value
         if (prev.touchPttToggleMode == enabled) return
@@ -1621,8 +1841,12 @@ class RadioSessionCoordinator(
             CustomKeyAction.CYCLE_STEP -> cycleTuningStep()
             CustomKeyAction.TOGGLE_VFO -> selectVfo(!_uiState.value.vfoA)
             CustomKeyAction.TOGGLE_SPLIT -> toggleSplit()
-            CustomKeyAction.MEMORY_CH_UP -> stepMemoryChannel(1)
-            CustomKeyAction.MEMORY_CH_DOWN -> stepMemoryChannel(-1)
+            CustomKeyAction.MEMORY_CH_UP -> {
+                if (_uiState.value.isAppChannelMode) stepAppChannel(1) else stepMemoryChannel(1)
+            }
+            CustomKeyAction.MEMORY_CH_DOWN -> {
+                if (_uiState.value.isAppChannelMode) stepAppChannel(-1) else stepMemoryChannel(-1)
+            }
             CustomKeyAction.TOGGLE_VFO_MEMORY -> setMemoryMode(!_uiState.value.memoryMode)
             CustomKeyAction.OPEN_FAVORITES -> if (!isRepeat) requestOpenFavorites()
             CustomKeyAction.TOGGLE_FAVORITE_SCAN -> if (!isRepeat) toggleFavoriteScan()
@@ -2319,21 +2543,56 @@ class RadioSessionCoordinator(
     // ---------------- 电台控制操作（全部透传 targetCivAddress） ----------------
 
     fun setFrequency(hz: Long) {
+        setFrequencyInternal(hz, isManual = true)
+    }
+
+    private fun setFrequencyInternal(hz: Long, isManual: Boolean) {
         if (hz !in 30_000L..470_000_000L) return
-        scannerEngine.onManualFrequencyChanged(hz)
+        if (isManual) {
+            scannerEngine.onManualFrequencyChanged(hz, fromUserInput = true)
+        }
         val prev = _uiState.value
-        if (prev.sentinelEnabled) {
-            val bwHalf = SpectrumPeakDetector.modeBandwidthHalfHz(prev.mode)
-            manualOverrideUntilMs = clock() + MANUAL_OVERRIDE_YIELD_MS
+        val shouldUnlock = isManual && prev.peakLockStrongest
+        if (isManual) {
+            clearPeakDwellState()
+        }
+        if (prev.sentinelEnabled || shouldUnlock) {
+            val profile = SpectrumPeakDetector.modeProfile(prev.mode)
+            if (isManual) {
+                manualOverrideUntilMs = clock() + MANUAL_OVERRIDE_YIELD_MS
+            }
             sentinelJumpInFlight.set(false)
-            if (prev.frequencyHz == null || kotlin.math.abs(hz - prev.frequencyHz) > bwHalf) {
+            val movedOutside = prev.frequencyHz == null || kotlin.math.abs(hz - prev.frequencyHz) > profile.excludeVfoRadiusHz
+            if (movedOutside) {
                 sentinelEngine.squelchHolding = false
-                _uiState.value = prev.copy(frequencyHz = hz, sentinelSquelchHolding = false)
+                _uiState.value = prev.copy(
+                    frequencyHz = hz,
+                    sentinelSquelchHolding = false,
+                    activeAppChannelId = null,
+                    peakLockStrongest = if (shouldUnlock) false else prev.peakLockStrongest,
+                    lockedPeakFrequencyHz = if (shouldUnlock) null else prev.lockedPeakFrequencyHz,
+                    peakDwellRemainingSec = if (isManual) 0 else prev.peakDwellRemainingSec,
+                    peakDwellPausedBySquelch = if (isManual) false else prev.peakDwellPausedBySquelch,
+                    sentinelStatusText = if (shouldUnlock) "已解除最强峰锁定" else prev.sentinelStatusText
+                )
             } else {
-                _uiState.value = prev.copy(frequencyHz = hz)
+                _uiState.value = prev.copy(
+                    frequencyHz = hz,
+                    activeAppChannelId = null,
+                    peakLockStrongest = if (shouldUnlock) false else prev.peakLockStrongest,
+                    lockedPeakFrequencyHz = if (shouldUnlock) null else prev.lockedPeakFrequencyHz,
+                    peakDwellRemainingSec = if (isManual) 0 else prev.peakDwellRemainingSec,
+                    peakDwellPausedBySquelch = if (isManual) false else prev.peakDwellPausedBySquelch,
+                    sentinelStatusText = if (shouldUnlock) "已解除最强峰锁定" else prev.sentinelStatusText
+                )
             }
         } else {
-            _uiState.value = prev.copy(frequencyHz = hz)
+            _uiState.value = prev.copy(
+                frequencyHz = hz,
+                activeAppChannelId = null,
+                peakDwellRemainingSec = if (isManual) 0 else prev.peakDwellRemainingSec,
+                peakDwellPausedBySquelch = if (isManual) false else prev.peakDwellPausedBySquelch
+            )
         }
         sendCiv(CivCommands.setFrequency(hz, to = targetCivAddress))
         maybeRecenterPlanAEdge4(hz, sweepOutOfRange = false)
@@ -2355,7 +2614,7 @@ class RadioSessionCoordinator(
     }
 
     fun selectVfo(vfoA: Boolean) {
-        _uiState.value = _uiState.value.copy(vfoA = vfoA)
+        _uiState.value = _uiState.value.copy(vfoA = vfoA, activeAppChannelId = null)
         sendCiv(CivCommands.selectVfo(vfoA, to = targetCivAddress))
     }
 
@@ -2423,7 +2682,7 @@ class RadioSessionCoordinator(
     }
 
     fun setTxMeterConfig(count: Int, selectedIds: List<MeterId>) {
-        val validCount = if (count == 3) 3 else 2
+        val validCount = count.coerceIn(txMeterMinCount, txMeterMaxCount)
         val normalized = selectedIds
             .filter { it in AppSettingsStore.ALLOWED_TX_METERS }
             .distinct()
@@ -2442,7 +2701,7 @@ class RadioSessionCoordinator(
 
     fun setMemoryMode(enabled: Boolean) {
         val cur = _uiState.value
-        _uiState.value = cur.copy(memoryMode = enabled)
+        _uiState.value = cur.copy(memoryMode = enabled, activeAppChannelId = null)
         val to = targetCivAddress
         if (enabled) {
             memoryScanJob?.cancel()
@@ -2463,7 +2722,7 @@ class RadioSessionCoordinator(
     }
 
     fun selectMemoryChannel(channel: Int, group: Int = _uiState.value.memoryGroup) {
-        val validCh = channel.coerceIn(1, 109)
+        val validCh = channel.coerceIn(MEMORY_CHANNEL_MIN, MEMORY_CHANNEL_MAX)
         val validGroup = group.coerceIn(0, 99)
         val prevGroup = _uiState.value.memoryGroup
         val cached = _uiState.value.memoryChannels.firstOrNull {
@@ -2494,7 +2753,8 @@ class RadioSessionCoordinator(
 
     fun stepMemoryChannel(delta: Int) {
         val cur = _uiState.value
-        val next = (((cur.memoryChannel - 1 + delta) % 99) + 99) % 99 + 1
+        val span = MEMORY_CHANNEL_MAX - MEMORY_CHANNEL_MIN + 1
+        val next = (((cur.memoryChannel - MEMORY_CHANNEL_MIN + delta) % span) + span) % span + MEMORY_CHANNEL_MIN
         selectMemoryChannel(next, cur.memoryGroup)
     }
 
@@ -2513,7 +2773,7 @@ class RadioSessionCoordinator(
             emitLog("[只读扫描] 开始串行读取分组 %02d 信道 %d~%d".format(validGroup, range.first, range.last))
             for (ch in range) {
                 if (!isActive) break
-                if (ch in 1..109) {
+                if (ch in MEMORY_CHANNEL_MIN..MEMORY_CHANNEL_MAX) {
                     active.send(CivCommands.readMemoryChannel(validGroup, ch, to = to))
                     delay(65L)
                 }
@@ -2593,8 +2853,10 @@ class RadioSessionCoordinator(
         }
         val state = _uiState.value
         val activeSentinel = state.sentinelEnabled && active.capabilities.scope
+        val scannerHopping = scannerEngine.state.value.status == ScannerStatus.SCANNING
         val desired = active.state.value == LinkState.READY &&
             active.capabilities.scope &&
+            !scannerHopping &&
             ((uiForeground && state.scopeEnabled && state.showScope) || activeSentinel)
         if (desired == scopeSubscribedToRadio) return
         scopeSubscribedToRadio = desired
@@ -2705,8 +2967,13 @@ class RadioSessionCoordinator(
 
     fun cycleScopeSpan() {
         if (!_uiState.value.capabilities.scope) return
-        val idx = SCOPE_SPANS_HZ.indexOf(_uiState.value.scopeSpanHz)
+        val cur = _uiState.value.scopeSpanHz
+        val exactIdx = SCOPE_SPANS_HZ.indexOf(cur)
+        val idx = if (exactIdx >= 0) exactIdx else {
+            SCOPE_SPANS_HZ.indices.minByOrNull { kotlin.math.abs(SCOPE_SPANS_HZ[it] - cur) } ?: 0
+        }
         val next = SCOPE_SPANS_HZ[(idx + 1) % SCOPE_SPANS_HZ.size]
+        lastScopeSpanCommandMs = clock()
         _uiState.value = _uiState.value.copy(scopeSpanHz = next)
         sendCiv(CivCommands.setScopeSpan(next, to = targetCivAddress))
     }
@@ -2773,6 +3040,13 @@ class RadioSessionCoordinator(
         audioEngine?.stopReplay()
     }
 
+    fun refreshRingBufferAvailableSec() {
+        val avail = audioEngine?.ringBufferAvailableSeconds() ?: 0
+        if (_uiState.value.ringBufferAvailableSec != avail) {
+            _uiState.value = _uiState.value.copy(ringBufferAvailableSec = avail)
+        }
+    }
+
     fun toggleQsoRecording(): Boolean {
         val engine = audioEngine
         val s = _uiState.value
@@ -2808,7 +3082,11 @@ class RadioSessionCoordinator(
     fun refreshQsoRecordings() {
         val dir = qsoRecordingsDir
         if (dir == null || !dir.exists()) {
-            _uiState.value = _uiState.value.copy(qsoRecordings = emptyList())
+            _uiState.value = _uiState.value.copy(
+                qsoRecordings = emptyList(),
+                qsoTotalSizeBytes = 0L,
+                qsoStorageWarning = null
+            )
             return
         }
         val bytesPerSec = (AudioConfig.SAMPLE_RATE_HZ * AudioConfig.CHANNELS * AudioConfig.BYTES_PER_SAMPLE).toLong()
@@ -2820,7 +3098,14 @@ class RadioSessionCoordinator(
                 QsoRecordingItem(file = f, name = f.name, sizeBytes = f.length(), durationSec = durSec)
             }
             .orEmpty()
-        _uiState.value = _uiState.value.copy(qsoRecordings = items)
+        val totalBytes = items.sumOf { it.sizeBytes }
+        val usableFreeBytes = dir.usableSpace
+        val warning = buildQsoStorageWarning(totalBytes, usableFreeBytes)
+        _uiState.value = _uiState.value.copy(
+            qsoRecordings = items,
+            qsoTotalSizeBytes = totalBytes,
+            qsoStorageWarning = warning
+        )
     }
 
     fun deleteQsoRecording(file: File) {
@@ -2904,10 +3189,156 @@ class RadioSessionCoordinator(
         return true
     }
 
-    // ---------------- F1 本地收藏夹与自动扫频 ----------------
+    // ---------------- F1 / App 内置中继信道库与自动扫频 ----------------
+
+    private fun persistChannelLibrary(updated: ChannelLibrary, clearActiveIfRemoved: Boolean = true) {
+        val normalized = updated.normalized()
+        val prev = _uiState.value
+        val nextActiveCh = if (clearActiveIfRemoved && prev.activeAppChannelId != null &&
+            normalized.findChannel(prev.activeAppChannelId) == null
+        ) {
+            null
+        } else {
+            prev.activeAppChannelId
+        }
+        val nextActiveGrp = if (nextActiveCh != null) {
+            normalized.findChannel(nextActiveCh)?.groupId
+        } else {
+            prev.activeAppGroupId?.takeIf { normalized.findGroup(it) != null }
+        }
+        _uiState.value = prev.copy(
+            channelLibrary = normalized,
+            favorites = normalized.channels,
+            activeAppChannelId = nextActiveCh,
+            activeAppGroupId = nextActiveGrp
+        )
+        if (onChannelLibraryChanged != null) {
+            onChannelLibraryChanged?.invoke(normalized)
+        } else {
+            onFavoritesChanged?.invoke(normalized.channels)
+        }
+    }
+
+    fun exportChannelLibraryJson(): String = ChannelLibraryJson.encode(_uiState.value.channelLibrary)
+
+    /**
+     * 导入信道库备份（`overwrite = false` 合并追加，`true` 覆盖替换）。
+     * 返回最终信道库的 `(groupCount, channelCount)`。
+     */
+    fun importChannelLibrary(imported: ChannelLibrary, overwrite: Boolean): Pair<Int, Int> {
+        val target = if (overwrite) {
+            imported.normalized()
+        } else {
+            _uiState.value.channelLibrary.mergeFrom(imported)
+        }
+        if (overwrite && _uiState.value.scannerState.status != ScannerStatus.IDLE) {
+            stopChannelLibraryScan()
+        }
+        persistChannelLibrary(target, clearActiveIfRemoved = overwrite)
+        val modeLabel = if (overwrite) "覆盖替换" else "合并追加"
+        emitLog("[信道库] 已$modeLabel：共 ${target.groups.size} 组 / ${target.channels.size} 条信道")
+        return target.groups.size to target.channels.size
+    }
+
+    fun loadChannelLibrary(library: ChannelLibrary) {
+        val normalized = library.normalized()
+        _uiState.value = _uiState.value.copy(
+            channelLibrary = normalized,
+            favorites = normalized.channels
+        )
+    }
 
     fun loadFavorites(list: List<FavoriteChannel>) {
-        _uiState.value = _uiState.value.copy(favorites = list)
+        val migrated = if (list.any { it.groupId != ChannelGroup.DEFAULT_GROUP_ID }) {
+            val currentGroups = _uiState.value.channelLibrary.groups
+            ChannelLibrary(
+                groups = currentGroups,
+                channels = list,
+                activeGroupId = _uiState.value.channelLibrary.activeGroupId
+            ).normalized()
+        } else {
+            ChannelLibrary.fromLegacyChannels(list)
+        }
+        _uiState.value = _uiState.value.copy(
+            channelLibrary = migrated,
+            favorites = migrated.channels
+        )
+    }
+
+    fun selectChannelLibraryGroup(groupId: String) {
+        val updated = _uiState.value.channelLibrary.selectActiveGroup(groupId)
+        if (updated !== _uiState.value.channelLibrary) {
+            persistChannelLibrary(updated, clearActiveIfRemoved = false)
+        }
+    }
+
+    fun addChannelGroup(rawName: String): ChannelGroup? {
+        val trimmed = rawName.trim()
+        if (trimmed.isEmpty()) return null
+        val newId = "grp-" + java.util.UUID.randomUUID().toString().take(8)
+        val updated = _uiState.value.channelLibrary.addGroup(newId, trimmed)
+        val added = updated.findGroup(newId) ?: return null
+        persistChannelLibrary(updated.selectActiveGroup(newId), clearActiveIfRemoved = false)
+        emitLog("[信道库] 已新增分组：${added.name}")
+        return added
+    }
+
+    fun renameChannelGroup(groupId: String, rawName: String): Boolean {
+        val trimmed = rawName.trim()
+        if (trimmed.isEmpty()) return false
+        val prev = _uiState.value.channelLibrary
+        val updated = prev.renameGroup(groupId, trimmed)
+        if (updated == prev) return false
+        persistChannelLibrary(updated, clearActiveIfRemoved = false)
+        emitLog("[信道库] 分组已重命名为：$trimmed")
+        return true
+    }
+
+    fun deleteChannelGroup(groupId: String, moveChannelsToFallback: Boolean = true): Boolean {
+        val prev = _uiState.value.channelLibrary
+        if (prev.groups.size <= 1) return false
+        if (!moveChannelsToFallback && _uiState.value.scannerState.status != ScannerStatus.IDLE) {
+            scannerEngine.stop()
+        }
+        val updated = prev.deleteGroup(groupId, moveChannelsToFallback)
+        if (updated == prev) return false
+        persistChannelLibrary(updated)
+        emitLog("[信道库] 已删除分组（迁移信道=$moveChannelsToFallback）")
+        return true
+    }
+
+    fun moveChannelGroupUp(groupId: String) {
+        val prev = _uiState.value.channelLibrary
+        val updated = prev.moveGroupUp(groupId)
+        if (updated != prev) persistChannelLibrary(updated, clearActiveIfRemoved = false)
+    }
+
+    fun moveChannelGroupDown(groupId: String) {
+        val prev = _uiState.value.channelLibrary
+        val updated = prev.moveGroupDown(groupId)
+        if (updated != prev) persistChannelLibrary(updated, clearActiveIfRemoved = false)
+    }
+
+    fun upsertAppChannel(channel: FavoriteChannel): FavoriteChannel {
+        val prev = _uiState.value
+        val updated = prev.channelLibrary.upsertChannel(channel)
+        val stored = updated.findChannel(channel.id) ?: channel
+        // 自动切到已保存信道所在分组，确保 MENU → 信道库 与 DUP 下半屏立即可见
+        persistChannelLibrary(updated.selectActiveGroup(stored.groupId), clearActiveIfRemoved = false)
+        emitLog("[信道库] 已保存信道：${stored.name} (${stored.frequencyHz} Hz ${stored.mode.label})")
+        return stored
+    }
+
+    fun moveAppChannelUp(channelId: String) {
+        val prev = _uiState.value.channelLibrary
+        val updated = prev.moveChannelUpInGroup(channelId)
+        if (updated != prev) persistChannelLibrary(updated, clearActiveIfRemoved = false)
+    }
+
+    fun moveAppChannelDown(channelId: String) {
+        val prev = _uiState.value.channelLibrary
+        val updated = prev.moveChannelDownInGroup(channelId)
+        if (updated != prev) persistChannelLibrary(updated, clearActiveIfRemoved = false)
     }
 
     fun setScanSpeedPreset(preset: ScanSpeedPreset) {
@@ -2917,6 +3348,33 @@ class RadioSessionCoordinator(
             emitLog("[扫频] 步进速度已切换：${preset.label}")
         }
         scannerEngine.updateConfig(preset.toScannerConfig())
+    }
+
+    /**
+     * 最高优先级非阻塞急停：立即取消扫频协程及补发任务，并同步把 UI 状态落回 IDLE。
+     */
+    fun stopChannelLibraryScan() {
+        repeaterApplyJob?.cancel()
+        repeaterApplyJob = null
+        scannerEngine.stop()
+        val stopped = scannerEngine.state.value
+        if (_uiState.value.scannerState != stopped) {
+            _uiState.value = _uiState.value.copy(scannerState = stopped)
+        }
+    }
+
+    fun setChannelScanScope(scope: ChannelScanScope) {
+        val scanning = scannerEngine.state.value.status != ScannerStatus.IDLE ||
+            _uiState.value.scannerState.status != ScannerStatus.IDLE
+        if (scanning) {
+            stopChannelLibraryScan()
+            emitLog("[扫频] 切换范围至「${scope.label}」，已停止当前扫频")
+        }
+        if (_uiState.value.scanScope != scope) {
+            _uiState.value = _uiState.value.copy(scanScope = scope)
+            onScanScopeChanged?.invoke(scope)
+            emitLog("[扫频] 扫描范围已切换：${scope.label}")
+        }
     }
 
     fun requestOpenFavorites() {
@@ -2943,26 +3401,21 @@ class RadioSessionCoordinator(
             toneTenthsHz = if (s.toneMode == ToneMode.TONE || s.toneMode == ToneMode.TSQL) s.toneTenthsHz else null,
             dtcsCode = if (s.toneMode == ToneMode.DTCS) s.dtcsCode else null,
             dtcsPolarity = if (s.toneMode == ToneMode.DTCS) s.dtcsPolarity else null,
-            scanEnabled = true
+            scanEnabled = true,
+            groupId = s.channelLibrary.activeGroupId
         )
-        val updated = s.favorites + item
-        _uiState.value = s.copy(favorites = updated)
-        onFavoritesChanged?.invoke(updated)
-        emitLog("[收藏夹] 已收藏：${item.name} (${item.frequencyHz} Hz ${item.mode.label})")
-        return item
+        return upsertAppChannel(item)
     }
 
     fun toggleFavoriteScanEnabled(id: String, enabled: Boolean) {
-        val s = _uiState.value
-        val updated = s.favorites.map { if (it.id == id) it.copy(scanEnabled = enabled) else it }
-        _uiState.value = s.copy(favorites = updated)
-        onFavoritesChanged?.invoke(updated)
+        val updated = _uiState.value.channelLibrary.toggleChannelScanEnabled(id, enabled)
+        persistChannelLibrary(updated, clearActiveIfRemoved = false)
     }
 
     fun deleteFavorite(id: String) {
         val s = _uiState.value
-        val updated = s.favorites.filterNot { it.id == id }
-        if (updated.size == s.favorites.size) return
+        val updatedLib = s.channelLibrary.deleteChannel(id)
+        if (updatedLib.channels.size == s.channelLibrary.channels.size) return
         if (s.scannerState.status != ScannerStatus.IDLE) {
             scannerEngine.stop()
         }
@@ -2970,30 +3423,118 @@ class RadioSessionCoordinator(
             deltaFScanEngine.stop(DeltaFStopReason.USER_STOP)
         }
         if (s.sentinelEnabled) {
-            stopSentinelInternal("启动 SWR 扫频")
+            stopSentinelInternal("删除信道")
         }
-        _uiState.value = _uiState.value.copy(favorites = updated)
-        onFavoritesChanged?.invoke(updated)
+        persistChannelLibrary(updatedLib)
     }
 
     fun tuneToFavorite(channel: FavoriteChannel) {
+        tuneToAppChannel(channel)
+    }
+
+    fun setAppChannelPrimaryDisplay(mode: AppChannelPrimaryDisplay, persist: Boolean = true) {
+        if (_uiState.value.appChannelPrimaryDisplay == mode) return
+        _uiState.value = _uiState.value.copy(appChannelPrimaryDisplay = mode)
+        if (persist) onAppChannelPrimaryDisplayChanged?.invoke(mode)
+    }
+
+    fun toggleAppChannelPrimaryDisplay() {
+        val next = when (_uiState.value.appChannelPrimaryDisplay) {
+            AppChannelPrimaryDisplay.CHANNEL_NAME -> AppChannelPrimaryDisplay.FREQUENCY
+            AppChannelPrimaryDisplay.FREQUENCY -> AppChannelPrimaryDisplay.CHANNEL_NAME
+        }
+        setAppChannelPrimaryDisplay(next)
+    }
+
+    /**
+     * 主界面 `CH` 键同级切换：
+     * - 已在 App 信道模式：切回普通 VFO 模式（保留当前频率）；
+     * - 未在 App 信道模式：切至上次激活的 App 信道（无则取当前组第 1 条，再无则取库内第 1 条）；
+     * - 若整个信道库为空：发出明确提示并返回 [AppChannelToggleResult.EMPTY_LIBRARY]。
+     */
+    fun toggleAppChannelMode(): AppChannelToggleResult {
+        val s = _uiState.value
+        if (s.isAppChannelMode) {
+            if (scannerEngine.state.value.status != ScannerStatus.IDLE ||
+                s.scannerState.status != ScannerStatus.IDLE
+            ) {
+                stopChannelLibraryScan()
+            }
+            _uiState.value = _uiState.value.copy(activeAppChannelId = null, memoryMode = false)
+            emitLog("[信道库] 已切回普通 VFO 模式")
+            return AppChannelToggleResult.EXITED
+        }
+        val lib = s.channelLibrary
+        val target = lastActivatedAppChannelId?.let { lib.findChannel(it) }
+            ?: lib.channelsInGroup(lib.activeGroupId).firstOrNull()
+            ?: lib.channels.firstOrNull()
+        if (target == null) {
+            onLearnFeedback?.invoke("信道库为空，请先在 MENU → 信道库添加")
+            emitLog("[信道库] 信道库为空，无法进入 CH 模式")
+            return AppChannelToggleResult.EMPTY_LIBRARY
+        }
+        if (s.linkState != LinkState.READY) {
+            onLearnFeedback?.invoke("未连接电台，无法切换信道")
+            emitLog("[信道库] 未连接电台，无法进入 CH 模式")
+            return AppChannelToggleResult.NOT_CONNECTED
+        }
+        tuneToAppChannel(target)
+        return AppChannelToggleResult.ENTERED
+    }
+
+    fun tuneToAppChannel(channel: FavoriteChannel) {
         if (_uiState.value.linkState != LinkState.READY) {
-            emitLog("[收藏夹] 未连接电台，无法切换频点")
-            onLearnFeedback?.invoke("未连接电台，无法切换收藏频点")
+            emitLog("[信道库] 未连接电台，无法下发信道")
+            onLearnFeedback?.invoke("未连接电台，无法切换信道")
             return
         }
-        if (_uiState.value.scannerState.status != ScannerStatus.IDLE) {
+        lastActivatedAppChannelId = channel.id
+        val needVfoSwitch = _uiState.value.memoryMode
+        appChannelTuneJob?.cancel()
+        appChannelTuneJob = null
+        repeaterApplyJob?.cancel()
+        repeaterApplyJob = null
+        val scanningNow = scannerEngine.state.value.status != ScannerStatus.IDLE ||
+            _uiState.value.scannerState.status != ScannerStatus.IDLE
+        if (scanningNow) {
+            suppressNextUserStopRepeaterApply = true
             scannerEngine.stop()
+            val stopped = scannerEngine.state.value
+            if (_uiState.value.scannerState != stopped) {
+                _uiState.value = _uiState.value.copy(scannerState = stopped)
+            }
+            syncScopeSubscriptionIfNeeded()
         }
-        scope.launch {
-            applyFavoriteChannelToRadio(channel)
-            emitLog("[收藏夹] 已切换：${channel.name} (${channel.frequencyHz} Hz ${channel.mode.label})")
+        if (_uiState.value.deltaFScanState.status != DeltaFScanStatus.IDLE) {
+            deltaFScanEngine.stop(DeltaFStopReason.USER_STOP)
+        }
+        appChannelTuneJob = scope.launch {
+            applyAppChannelFullToRadio(channel, needVfoSwitch = needVfoSwitch)
+            val grpName = _uiState.value.channelLibrary.findGroup(channel.groupId)?.name ?: ""
+            emitLog("[信道库] 已下发：${if (grpName.isNotEmpty()) "$grpName · " else ""}${channel.name} (${channel.frequencyHz} Hz ${channel.mode.label})")
         }
     }
 
+    fun stepAppChannel(delta: Int) {
+        val s = _uiState.value
+        val groupId = s.activeAppGroupId ?: s.channelLibrary.activeGroupId
+        val next = s.channelLibrary.stepChannelInGroup(groupId, s.activeAppChannelId, delta)
+        if (next == null) {
+            onLearnFeedback?.invoke("当前分组暂无信道")
+            return
+        }
+        tuneToAppChannel(next)
+    }
+
     fun toggleFavoriteScan() {
-        if (_uiState.value.scannerState.status != ScannerStatus.IDLE) {
-            scannerEngine.stop()
+        toggleChannelLibraryScan(scopeOverride = null)
+    }
+
+    fun toggleChannelLibraryScan(scopeOverride: ChannelScanScope? = null, groupIdOverride: String? = null) {
+        val runningNow = scannerEngine.state.value.status != ScannerStatus.IDLE ||
+            _uiState.value.scannerState.status != ScannerStatus.IDLE
+        if (runningNow) {
+            stopChannelLibraryScan()
             return
         }
         if (_uiState.value.linkState != LinkState.READY) {
@@ -3001,41 +3542,517 @@ class RadioSessionCoordinator(
             onLearnFeedback?.invoke("未连接电台，无法开始扫频")
             return
         }
-        val favorites = _uiState.value.favorites
-        if (favorites.none { it.scanEnabled }) {
-            emitLog("[扫频] 没有勾选参与扫描的收藏频点")
-            onLearnFeedback?.invoke("请先勾选至少一个参与扫描的频点")
+        val effectiveScope = scopeOverride ?: _uiState.value.scanScope
+        if (scopeOverride != null && scopeOverride != _uiState.value.scanScope) {
+            setChannelScanScope(scopeOverride)
+        }
+        val effectiveGroupId = groupIdOverride ?: _uiState.value.channelLibrary.activeGroupId
+        if (groupIdOverride != null && groupIdOverride != _uiState.value.channelLibrary.activeGroupId) {
+            selectChannelLibraryGroup(groupIdOverride)
+        }
+        val targets = _uiState.value.channelLibrary.scanTargets(effectiveScope, effectiveGroupId)
+        if (targets.isEmpty()) {
+            val hint = if (effectiveScope == ChannelScanScope.CURRENT_GROUP) {
+                "当前分组无已勾选扫描的信道"
+            } else {
+                "信道库无已勾选扫描的信道"
+            }
+            emitLog("[扫频] $hint")
+            onLearnFeedback?.invoke(hint)
             return
         }
         if (_uiState.value.deltaFScanState.status != DeltaFScanStatus.IDLE) {
             deltaFScanEngine.stop(DeltaFStopReason.USER_STOP)
         }
         if (_uiState.value.sentinelEnabled) {
-            stopSentinelInternal("启动 F1 收藏扫频")
+            stopSentinelInternal("启动信道扫频")
         }
-        if (scannerEngine.start(favorites)) {
-            emitLog("[扫频] 开始轮询收藏频点（共 ${favorites.count { it.scanEnabled }} 个）")
+        suppressNextUserStopRepeaterApply = false
+        repeaterApplyJob?.cancel()
+        repeaterApplyJob = null
+        if (scannerEngine.start(targets)) {
+            _uiState.value = _uiState.value.copy(scannerState = scannerEngine.state.value)
+            syncScopeSubscriptionIfNeeded()
+            emitLog("[扫频] 开始扫描${effectiveScope.label}（共 ${targets.size} 个信道）")
         }
+    }
+
+    private fun launchRepeaterApply(channel: FavoriteChannel) {
+        repeaterApplyJob?.cancel()
+        repeaterApplyJob = scope.launch {
+            try {
+                ensureAppChannelRepeaterApplied(channel)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                emitLog("[扫频] 补发频差/亚音异常：${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /**
+     * 完整只读查询当前电台信道参数（编辑窗「从当前电台读取」专用，总超时默认 1.5s）：
+     * - 机内 MEMO 模式：先查 `0x1A 00` 读取完整内存信道结构体，若已含有效 DUP+offset 则优先保留；
+     *   同时发出 `0x0F` / `0x0C` / `0x1C 03` 单次诊断读取并在连接日志输出原始 Hex 与解析结果；
+     * - VFO 模式：串行查全 `0x03 / 0x26 / 0x0F / 0x0C / 0x1C 03 / 0x16 42/43/4B / 0x1B 00/01/02`；
+     * - 当 `0x1C 03` 返回有效实际 TX 频率且与 RX 不同时，可用于补齐/校验 `DUP` 与 `offsetHz`。
+     */
+    suspend fun readCurrentRadioChannelSnapshot(
+        totalTimeoutMs: Long = 1_500L,
+        perCommandTimeoutMs: Long = 260L
+    ): RadioChannelSnapshot? {
+        val initial = _uiState.value
+        val active = transport
+        if (active == null || active.state.value != LinkState.READY) {
+            val fallbackFreq = initial.frequencyHz ?: return null
+            return RadioChannelSnapshot(
+                frequencyHz = fallbackFreq,
+                mode = initial.mode,
+                filter = initial.filter,
+                dataMode = initial.dataMode,
+                duplex = initial.duplexMode,
+                offsetHz = initial.offsetHz,
+                toneMode = initial.toneMode,
+                toneTenthsHz = initial.toneTenthsHz,
+                dtcsCode = initial.dtcsCode,
+                dtcsPolarity = initial.dtcsPolarity,
+                name = initial.memoryChannelName,
+                fromMemoryMode = initial.memoryMode,
+                liveRepliesReceived = 0
+            )
+        }
+
+        val addr = targetCivAddress
+        val deadlineMs = clock() + totalTimeoutMs
+        fun remainingBudget(): Long = (deadlineMs - clock()).coerceAtLeast(0L).coerceAtMost(perCommandTimeoutMs)
+
+        suspend fun <T> queryOne(
+            frame: CivFrame,
+            register: (CompletableDeferred<T>) -> Unit,
+            clear: (CompletableDeferred<T>) -> Unit,
+            diagLabel: String? = null
+        ): T? {
+            val budget = remainingBudget()
+            if (budget <= 0L) {
+                if (diagLabel != null) emitLog("[读取诊断] $diagLabel TIMEOUT(无剩余预算)")
+                return null
+            }
+            val deferred = CompletableDeferred<T>()
+            val ngDeferred = CompletableDeferred<Unit>()
+            register(deferred)
+            if (diagLabel != null) {
+                activeDiagCmd = frame.command
+                activeDiagSub = frame.subCommand
+                activeDiagRawHex = null
+                activeDiagAckNg = null
+                activeDiagNgDeferred = ngDeferred
+            }
+            val result: T? = try {
+                if (!active.send(frame)) {
+                    if (diagLabel != null) activeDiagAckNg = "SEND_FAIL"
+                    null
+                } else {
+                    withTimeoutOrNull(budget) {
+                        kotlinx.coroutines.selects.select<T?> {
+                            deferred.onAwait { it }
+                            ngDeferred.onAwait { null }
+                        }
+                    }
+                }
+            } finally {
+                clear(deferred)
+                if (diagLabel != null && activeDiagNgDeferred === ngDeferred) {
+                    val raw = activeDiagRawHex
+                    val ackNg = activeDiagAckNg
+                    activeDiagCmd = null
+                    activeDiagSub = null
+                    activeDiagRawHex = null
+                    activeDiagAckNg = null
+                    activeDiagNgDeferred = null
+                    if (raw == null) {
+                        emitLog("[读取诊断] $diagLabel 无解析结果 status=${ackNg ?: "TIMEOUT"}")
+                    }
+                }
+            }
+            return result
+        }
+
+        var replies = 0
+        var rxFreq = initial.frequencyHz
+        var mode = initial.mode
+        var filter = initial.filter
+        var dataMode = initial.dataMode
+        var duplex = initial.duplexMode
+        var offsetHz = initial.offsetHz
+        var toneMode = initial.toneMode
+        var toneTenthsHz = initial.toneTenthsHz
+        var dtcsCode = initial.dtcsCode
+        var dtcsPolarity = initial.dtcsPolarity
+        var name = if (initial.memoryMode) initial.memoryChannelName else ""
+        var memoInfo: MemoryChannelInfo? = null
+        var liveDuplex: DuplexMode? = null
+        var liveOffsetHz: Long? = null
+        var liveTxFreqHz: Long? = null
+
+        emitLog("[读取诊断] 开始读取 mode=${if (initial.memoryMode) "MEMO grp=${initial.memoryGroup} ch=${initial.memoryChannel}" else "VFO"}")
+
+        if (initial.memoryMode) {
+            memoInfo = queryOne<MemoryChannelInfo>(
+                frame = CivCommands.readMemoryChannel(initial.memoryGroup, initial.memoryChannel, to = addr),
+                register = { pendingMemoryChannelDeferred = it },
+                clear = { if (pendingMemoryChannelDeferred === it) pendingMemoryChannelDeferred = null },
+                diagLabel = "1A 00"
+            )
+            if (memoInfo != null && !memoInfo.isEmpty) {
+                replies++
+                memoInfo.rxFrequencyHz?.let { rxFreq = it }
+                memoInfo.mode?.let { mode = it }
+                memoInfo.filter?.let { filter = it }
+                dataMode = memoInfo.dataMode
+                duplex = memoInfo.duplex
+                memoInfo.offsetHz?.let { offsetHz = it }
+                toneMode = memoInfo.toneMode
+                memoInfo.toneTenthsHz?.let { toneTenthsHz = it }
+                memoInfo.dtcsCode?.let { dtcsCode = it }
+                memoInfo.dtcsPolarity?.let { dtcsPolarity = it }
+                if (memoInfo.name.isNotBlank()) name = memoInfo.name
+                emitLog(
+                    "[读取诊断] 1A 00 解析: rx=${memoInfo.rxFrequencyHz} mode=${memoInfo.mode} dup=${memoInfo.duplex} offset=${memoInfo.offsetHz} tone=${memoInfo.toneMode}/${memoInfo.toneTenthsHz}"
+                )
+            }
+        }
+
+        // 若为 VFO 模式，或 MEMO 模式下 1A 00 未返回/需补齐实时值，串行查询 VFO 实时参数
+        val needFreqMode = !initial.memoryMode || memoInfo == null || memoInfo.isEmpty
+        if (needFreqMode) {
+            queryOne<Long>(
+                frame = CivCommands.readFrequency(to = addr),
+                register = { pendingFreqDeferred = it },
+                clear = { if (pendingFreqDeferred === it) pendingFreqDeferred = null }
+            )?.let { rxFreq = it; replies++ }
+
+            queryOne<VfoModeState>(
+                frame = CivCommands.readVfoMode(to = addr),
+                register = { pendingVfoModeDeferred = it },
+                clear = { if (pendingVfoModeDeferred === it) pendingVfoModeDeferred = null }
+            )?.let { vfo ->
+                mode = vfo.mode
+                dataMode = vfo.data
+                filter = vfo.filter
+                replies++
+            }
+        }
+
+        // 单次诊断查询：频差方向（0x0F）、频差值（0x0C）、实际发射频率（0x1C 03）
+        liveDuplex = queryOne<DuplexMode>(
+            frame = CivCommands.readSplitOrDuplex(to = addr),
+            register = { pendingDuplexDeferred = it },
+            clear = { if (pendingDuplexDeferred === it) pendingDuplexDeferred = null },
+            diagLabel = "0x0F"
+        )
+        if (liveDuplex != null) {
+            replies++
+            emitLog("[读取诊断] 0x0F 解析: dup=$liveDuplex")
+        }
+
+        liveOffsetHz = queryOne<Long>(
+            frame = CivCommands.readOffsetFrequency(to = addr),
+            register = { pendingOffsetDeferred = it },
+            clear = { if (pendingOffsetDeferred === it) pendingOffsetDeferred = null },
+            diagLabel = "0x0C"
+        )
+        if (liveOffsetHz != null) {
+            replies++
+            emitLog("[读取诊断] 0x0C 解析: offsetHz=$liveOffsetHz")
+        }
+
+        liveTxFreqHz = queryOne<Long>(
+            frame = CivCommands.readTxFrequency(to = addr),
+            register = { pendingTxFreqDeferred = it },
+            clear = { if (pendingTxFreqDeferred === it) pendingTxFreqDeferred = null },
+            diagLabel = "1C 03"
+        )
+        if (liveTxFreqHz != null) {
+            replies++
+            emitLog("[读取诊断] 1C 03 解析: txHz=$liveTxFreqHz")
+        }
+
+        // 实时查询亚音模式（0x16 42/43/4B）
+        var queriedToneMode: ToneMode? = null
+        var anyToneFuncReplied = false
+        for ((sub, mappedMode) in listOf(
+            CivCommands.FUNC_TONE to ToneMode.TONE,
+            CivCommands.FUNC_TSQL to ToneMode.TSQL,
+            CivCommands.FUNC_DTCS to ToneMode.DTCS
+        )) {
+            val isOn = queryOne<Boolean>(
+                frame = CivCommands.readFunction(sub, to = addr),
+                register = { d ->
+                    pendingToneFuncSub = sub
+                    pendingToneFuncDeferred = d
+                },
+                clear = { d ->
+                    if (pendingToneFuncDeferred === d) {
+                        pendingToneFuncDeferred = null
+                        pendingToneFuncSub = null
+                    }
+                }
+            )
+            if (isOn != null) {
+                anyToneFuncReplied = true
+                replies++
+                if (isOn) queriedToneMode = mappedMode
+            }
+        }
+        if (anyToneFuncReplied) {
+            toneMode = queriedToneMode ?: ToneMode.OFF
+        }
+
+        // 按亚音模式查询频点/DTCS 码
+        when (toneMode) {
+            ToneMode.TONE -> queryOne<Int>(
+                frame = CivCommands.readToneFrequency(to = addr),
+                register = { pendingToneFreqDeferred = it },
+                clear = { if (pendingToneFreqDeferred === it) pendingToneFreqDeferred = null }
+            )?.let { toneTenthsHz = it; replies++ }
+            ToneMode.TSQL -> queryOne<Int>(
+                frame = CivCommands.readTsqlFrequency(to = addr),
+                register = { pendingTsqlFreqDeferred = it },
+                clear = { if (pendingTsqlFreqDeferred === it) pendingTsqlFreqDeferred = null }
+            )?.let { toneTenthsHz = it; replies++ }
+            ToneMode.DTCS -> queryOne<Pair<Int, DtcsPolarity>>(
+                frame = CivCommands.readDtcsCode(to = addr),
+                register = { pendingDtcsDeferred = it },
+                clear = { if (pendingDtcsDeferred === it) pendingDtcsDeferred = null }
+            )?.let { (code, pol) ->
+                dtcsCode = code
+                dtcsPolarity = pol
+                replies++
+            }
+            ToneMode.OFF -> Unit
+        }
+
+        val finalFreq = rxFreq ?: return null
+        // 频差与实际发射频率裁决策略：
+        // 1) MEMO 模式下若 1A 00 已带出有效非空 duplex+offsetHz，优先保留 1A 00（绝不被波段默认 0x0C 覆盖）；
+        // 2) 否则若 1C 03 返回了合法实际 TX 频率且与 RX 不同，直接由 RX/TX 反推出精确方向与频差；
+        // 3) 否则采纳实时 0x0F + 0x0C。
+        val memoOffsetHz = memoInfo?.takeIf { !it.isEmpty }?.offsetHz
+        val memoHasAuthoritativeDuplexOffset =
+            memoInfo != null && !memoInfo.isEmpty && memoOffsetHz != null && memoOffsetHz > 0L && memoInfo.duplex != DuplexMode.SIMPLEX
+        if (memoHasAuthoritativeDuplexOffset && memoInfo != null && memoOffsetHz != null) {
+            duplex = memoInfo.duplex
+            offsetHz = memoOffsetHz
+        } else if (liveTxFreqHz != null && liveTxFreqHz != finalFreq) {
+            val (derivedDup, derivedOffset) = RepeaterDuplexMath.duplexFromTxFrequency(finalFreq, liveTxFreqHz)
+            if (RepeaterDuplexMath.isValidOffsetHz(derivedOffset)) {
+                duplex = derivedDup
+                offsetHz = derivedOffset
+            } else {
+                liveDuplex?.let { duplex = it }
+                liveOffsetHz?.let { offsetHz = it }
+            }
+        } else {
+            liveDuplex?.let { duplex = it }
+            liveOffsetHz?.let { offsetHz = it }
+            if (duplex == DuplexMode.SIMPLEX) {
+                offsetHz = 0L
+            }
+        }
+
+        val finalTxHz = liveTxFreqHz
+            ?: RepeaterDuplexMath.txFrequencyFromDuplex(finalFreq, duplex, offsetHz)
+        emitLog(
+            "[读取诊断] 最终结果: rx=$finalFreq tx=$finalTxHz dup=$duplex offset=$offsetHz tone=$toneMode/$toneTenthsHz replies=$replies"
+        )
+
+        _uiState.value = _uiState.value.copy(
+            frequencyHz = finalFreq,
+            mode = mode,
+            filter = filter,
+            dataMode = dataMode,
+            duplexMode = duplex,
+            offsetHz = offsetHz,
+            toneMode = toneMode,
+            toneTenthsHz = toneTenthsHz,
+            dtcsCode = dtcsCode,
+            dtcsPolarity = dtcsPolarity
+        )
+        return RadioChannelSnapshot(
+            frequencyHz = finalFreq,
+            mode = mode,
+            filter = filter,
+            dataMode = dataMode,
+            duplex = duplex,
+            offsetHz = offsetHz,
+            toneMode = toneMode,
+            toneTenthsHz = toneTenthsHz,
+            dtcsCode = dtcsCode,
+            dtcsPolarity = dtcsPolarity,
+            name = name,
+            fromMemoryMode = initial.memoryMode,
+            liveRepliesReceived = replies,
+            txFrequencyHz = finalTxHz
+        )
     }
 
     fun nextFavoriteChannel() {
         val s = _uiState.value
         if (s.linkState != LinkState.READY) {
-            emitLog("[收藏夹] 未连接电台，无法切换下一频点")
+            emitLog("[信道库] 未连接电台，无法切换下一信道")
             return
         }
-        val candidates = s.favorites.filter { it.scanEnabled }.ifEmpty { s.favorites }
+        val groupId = s.activeAppGroupId ?: s.channelLibrary.activeGroupId
+        val candidates = s.channelLibrary.channelsInGroup(groupId)
+            .let { inGrp -> inGrp.filter { it.scanEnabled }.ifEmpty { inGrp } }
+            .ifEmpty { s.favorites.filter { it.scanEnabled }.ifEmpty { s.favorites } }
         if (candidates.isEmpty()) {
-            emitLog("[收藏夹] 收藏列表为空")
-            onLearnFeedback?.invoke("收藏夹为空")
+            emitLog("[信道库] 信道列表为空")
+            onLearnFeedback?.invoke("信道库为空")
             return
         }
-        val curFreq = s.frequencyHz
-        val curMode = s.mode
-        val curIdx = candidates.indexOfFirst { it.frequencyHz == curFreq && it.mode == curMode }
+        val curId = s.activeAppChannelId
+        val curIdx = if (curId != null) {
+            candidates.indexOfFirst { it.id == curId }
+        } else {
+            candidates.indexOfFirst { it.frequencyHz == s.frequencyHz && it.mode == s.mode }
+        }
         val next = candidates[(curIdx + 1) % candidates.size]
-        tuneToFavorite(next)
-        onLearnFeedback?.invoke("切换收藏：${next.name}")
+        tuneToAppChannel(next)
+        onLearnFeedback?.invoke("切换信道：${next.name}")
+    }
+
+    /**
+     * 显式选中 App 信道时的完整有序 CI-V 下发（不改写机内 MEMO）：
+     * 必要时切至 VFO (0x07) → 模式 (0x26) → 接收频率 (0x05) → 频差方向与频差值 (0x0F/0x0D) → 亚音模式与频点/极性 (0x16/0x1B)。
+     */
+    private suspend fun applyAppChannelFullToRadio(
+        channel: FavoriteChannel,
+        needVfoSwitch: Boolean = _uiState.value.memoryMode
+    ) {
+        val active = transport ?: return
+        if (active.state.value != LinkState.READY) return
+        val prev = _uiState.value
+        val to = targetCivAddress
+        val commands = buildAppChannelFullTuneCommands(channel, to, needVfoSwitch = needVfoSwitch)
+        _uiState.value = prev.copy(
+            memoryMode = false,
+            activeAppChannelId = channel.id,
+            activeAppGroupId = channel.groupId,
+            frequencyHz = channel.frequencyHz,
+            mode = channel.mode,
+            dataMode = channel.dataMode,
+            filter = channel.filter,
+            duplexMode = channel.duplex,
+            offsetHz = channel.repeaterOffsetHz ?: 0L,
+            toneMode = channel.toneMode,
+            toneTenthsHz = channel.toneTenthsHz ?: prev.toneTenthsHz,
+            dtcsCode = channel.dtcsCode ?: prev.dtcsCode,
+            dtcsPolarity = channel.dtcsPolarity ?: prev.dtcsPolarity
+        )
+        for ((idx, cmd) in commands.withIndex()) {
+            active.send(cmd)
+            if (idx == 0 && cmd.command == 0x07) {
+                delay(40L)
+            } else if (idx < commands.lastIndex) {
+                delay(15L)
+            }
+        }
+    }
+
+    /**
+     * 扫频停台驻留或手动停在某 App 信道时，补发完整频差与亚音参数，确保可直接按 PTT 通联。
+     */
+    private suspend fun ensureAppChannelRepeaterApplied(channel: FavoriteChannel) {
+        val active = transport ?: return
+        if (active.state.value != LinkState.READY) return
+        val to = targetCivAddress
+        val commands = buildAppChannelRepeaterCommands(channel, to)
+        val prev = _uiState.value
+        _uiState.value = prev.copy(
+            memoryMode = false,
+            activeAppChannelId = channel.id,
+            activeAppGroupId = channel.groupId,
+            duplexMode = channel.duplex,
+            offsetHz = channel.repeaterOffsetHz ?: prev.offsetHz,
+            toneMode = channel.toneMode,
+            toneTenthsHz = channel.toneTenthsHz ?: prev.toneTenthsHz,
+            dtcsCode = channel.dtcsCode ?: prev.dtcsCode,
+            dtcsPolarity = channel.dtcsPolarity ?: prev.dtcsPolarity
+        )
+        for ((idx, cmd) in commands.withIndex()) {
+            active.send(cmd)
+            if (idx < commands.lastIndex) {
+                delay(15L)
+            }
+        }
+    }
+
+    internal fun buildAppChannelFullTuneCommands(
+        target: FavoriteChannel,
+        to: Int = targetCivAddress,
+        needVfoSwitch: Boolean = true
+    ): List<CivFrame> {
+        val cmds = mutableListOf<CivFrame>()
+        // 1. 仅当需要从 MEMO 切回 VFO 时下发 0x07（绝不写入机内 MEMO）
+        if (needVfoSwitch) {
+            cmds += CivCommands.setVfoModeSelected(to = to)
+        }
+        // 2. 工作模式（0x26 保留 DATA 标志与滤波挡位）
+        cmds += CivCommands.setVfoMode(target.mode, target.dataMode, target.filter, to = to)
+        // 3. 接收频率
+        cmds += CivCommands.setFrequency(target.frequencyHz, to = to)
+        // 4-5. 频差方向、频差值与亚音
+        cmds += buildAppChannelRepeaterCommands(target, to)
+        return cmds
+    }
+
+    internal fun buildAppChannelRepeaterCommands(
+        target: FavoriteChannel,
+        to: Int = targetCivAddress
+    ): List<CivFrame> {
+        val cmds = mutableListOf<CivFrame>()
+        // 频差方向
+        cmds += CivCommands.setDuplexMode(target.duplex, to = to)
+        // 频差值（直频时不覆写频段默认偏移）
+        val offset = target.repeaterOffsetHz
+        if (target.duplex != DuplexMode.SIMPLEX && offset != null && offset > 0L) {
+            cmds += CivCommands.setOffsetFrequency(offset, to = to)
+        }
+        // 亚音模式（互斥先关后开）
+        when (target.toneMode) {
+            ToneMode.OFF -> {
+                cmds += CivCommands.setFunction(CivCommands.FUNC_TONE, 0, to = to)
+                cmds += CivCommands.setFunction(CivCommands.FUNC_TSQL, 0, to = to)
+                cmds += CivCommands.setFunction(CivCommands.FUNC_DTCS, 0, to = to)
+            }
+            ToneMode.TONE -> {
+                cmds += CivCommands.setFunction(CivCommands.FUNC_TSQL, 0, to = to)
+                cmds += CivCommands.setFunction(CivCommands.FUNC_DTCS, 0, to = to)
+                cmds += CivCommands.setFunction(CivCommands.FUNC_TONE, 1, to = to)
+                target.toneTenthsHz?.let { tenths ->
+                    cmds += CivCommands.setToneFrequency(tenths.coerceIn(600, 2600), to = to)
+                }
+            }
+            ToneMode.TSQL -> {
+                cmds += CivCommands.setFunction(CivCommands.FUNC_TONE, 0, to = to)
+                cmds += CivCommands.setFunction(CivCommands.FUNC_DTCS, 0, to = to)
+                cmds += CivCommands.setFunction(CivCommands.FUNC_TSQL, 1, to = to)
+                target.toneTenthsHz?.let { tenths ->
+                    cmds += CivCommands.setTsqlFrequency(tenths.coerceIn(600, 2600), to = to)
+                }
+            }
+            ToneMode.DTCS -> {
+                cmds += CivCommands.setFunction(CivCommands.FUNC_TONE, 0, to = to)
+                cmds += CivCommands.setFunction(CivCommands.FUNC_TSQL, 0, to = to)
+                cmds += CivCommands.setFunction(CivCommands.FUNC_DTCS, 1, to = to)
+                target.dtcsCode?.let { code ->
+                    val pol = target.dtcsPolarity ?: DtcsPolarity.NORMAL_NORMAL
+                    cmds += CivCommands.setDtcsCode(code.coerceIn(1, 777), pol, to = to)
+                }
+            }
+        }
+        return cmds
     }
 
     private suspend fun applyFavoriteChannelToRadio(channel: FavoriteChannel) {
@@ -3045,6 +4062,9 @@ class RadioSessionCoordinator(
         val to = targetCivAddress
         val commands = buildFavoriteTuneCommands(prev, channel, to)
         _uiState.value = prev.copy(
+            memoryMode = false,
+            activeAppChannelId = channel.id,
+            activeAppGroupId = channel.groupId,
             frequencyHz = channel.frequencyHz,
             mode = channel.mode,
             dataMode = channel.dataMode,
@@ -3262,11 +4282,32 @@ class RadioSessionCoordinator(
             }
             syncScopeSubscriptionIfNeeded()
 
+            // 在独立协程中异步补查中继与亚音状态，既不延迟频谱订阅也不阻塞多用表首帧轮询
+            scope.launch {
+                val repeaterInitialQueries = listOf(
+                    CivCommands.readSplitOrDuplex(to = addr),
+                    CivCommands.readOffsetFrequency(to = addr),
+                    CivCommands.readFunction(CivCommands.FUNC_TONE, to = addr),
+                    CivCommands.readFunction(CivCommands.FUNC_TSQL, to = addr),
+                    CivCommands.readFunction(CivCommands.FUNC_DTCS, to = addr),
+                    CivCommands.readToneFrequency(to = addr),
+                    CivCommands.readTsqlFrequency(to = addr),
+                    CivCommands.readDtcsCode(to = addr)
+                )
+                for (cmd in repeaterInitialQueries) {
+                    if (!isActive || transport !== active || active.state.value != LinkState.READY) return@launch
+                    active.send(cmd)
+                    delay(30)
+                }
+            }
+
             var lastSlowPollMs = 0L
             while (isActive && active.state.value == LinkState.READY) {
                 val now = clock()
                 val sentinelActive = _uiState.value.sentinelEnabled && active.capabilities.scope
-                if (uiForeground && _uiState.value.showMeters) {
+                if (uiForeground && _uiState.value.showMeters &&
+                    scannerEngine.state.value.status != ScannerStatus.SCANNING
+                ) {
                     val sub = meterPoller.next(txController.isTransmitting, now)
                     if (sub != null) {
                         active.send(CivCommands.readMeter(sub, to = addr))
@@ -3275,7 +4316,9 @@ class RadioSessionCoordinator(
                     // 息屏/后台哨兵激活时保持 15 01 静噪状态查询
                     active.send(CivScanCommands.readNoiseSquelchStatus(to = addr))
                 }
-                if (now - lastSlowPollMs >= SLOW_POLL_INTERVAL_MS) {
+                if (now - lastSlowPollMs >= SLOW_POLL_INTERVAL_MS &&
+                    scannerEngine.state.value.status == ScannerStatus.IDLE
+                ) {
                     lastSlowPollMs = now
                     active.send(CivCommands.readFrequency(to = addr))
                     delay(35)
@@ -3301,37 +4344,10 @@ class RadioSessionCoordinator(
                     lastScopeSweep = sweep
                 }
                 val now = clock()
-                if (s.scopeMode != sweep.mode && now - lastScopeModeCommandMs >= 400L) {
-                    _uiState.value = _uiState.value.copy(scopeMode = sweep.mode)
-                }
+                syncScopeMetaFromSweep(sweep, now)
                 val needPeakUi = uiForeground && s.showScope && s.scopeEnabled
                 if ((needPeakUi || s.sentinelEnabled) && now - lastPeakProcessMs >= PEAK_PROCESS_INTERVAL_MS) {
-                    lastPeakProcessMs = now
-                    val bwHalfHz = SpectrumPeakDetector.modeBandwidthHalfHz(s.mode)
-                    val detectCfg = SpectrumPeakDetector.DetectConfig(
-                        minSeparationHz = bwHalfHz,
-                        stepAlignHz = SpectrumPeakDetector.FREQ_QUANTUM_HZ
-                    )
-                    sentinelEngine.excludeVfoRadiusHz = bwHalfHz
-                    val peaks = peakDetector.findPeaks(sweep, maxPeaks = 5, config = detectCfg)
-                    val summaries = ArrayList<SpectrumPeakSummary>(peaks.size)
-                    for (i in 0 until peaks.size) {
-                        val p = peaks[i]
-                        summaries += SpectrumPeakSummary(
-                            frequencyHz = SpectrumPeakDetector.quantizeFreqHz(p.frequencyHz),
-                            amplitude = p.amplitude,
-                            rawAmplitude = p.rawAmplitude
-                        )
-                    }
-                    _uiState.value = _uiState.value.copy(
-                        spectrumPeaks = summaries,
-                        currentNoiseFloor = peakDetector.noiseFloor,
-                        ignoredPeakCount = sentinelEngine.ignoreList.activeCount(now),
-                        ignoredPeakMaxRemainingSec = sentinelEngine.ignoreList.maxRemainingSec(now)
-                    )
-                    if (s.sentinelEnabled) {
-                        handleSentinelSweep(sweep, now)
-                    }
+                    processScopeSweepForPeaks(sweep, now)
                 }
                 if (needPeakUi) {
                     _sweeps.tryEmit(sweep)
@@ -3349,7 +4365,12 @@ class RadioSessionCoordinator(
                 prev.swrSweepState.status == SwrSweepStatus.COMPLETED ||
                 prev.swrSweepState.status == SwrSweepStatus.ABORTED
             ) {
-                scannerEngine.onManualFrequencyChanged(hz)
+                scannerEngine.onManualFrequencyChanged(hz, fromUserInput = false)
+            }
+            // 正在高速跳频时忽略迟到的旧目标频点回包对 _uiState.frequencyHz 的覆写，避免差量切频判断错位
+            val scanNow = scannerEngine.state.value.status
+            if (scanNow == ScannerStatus.SCANNING) {
+                return
             }
             val bwHalf = SpectrumPeakDetector.modeBandwidthHalfHz(prev.mode)
             val movedBeyondBand = prev.frequencyHz != null && kotlin.math.abs(hz - prev.frequencyHz) > bwHalf
@@ -3415,10 +4436,19 @@ class RadioSessionCoordinator(
             return
         }
         if (CivReplies.isAck(frame)) {
+            if (activeDiagCmd != null) {
+                activeDiagAckNg = "FB"
+                emitLog("[读取诊断] 收到 FB cmd=0x%02X sub=${activeDiagSub?.let { "0x%02X".format(it) } ?: "-"}".format(activeDiagCmd!!))
+            }
             pendingScanAckDeferred?.complete(true)
             return
         }
         if (frame.command == 0xFA) {
+            if (activeDiagCmd != null) {
+                activeDiagAckNg = "FA"
+                emitLog("[读取诊断] 收到 FA(拒绝) cmd=0x%02X sub=${activeDiagSub?.let { "0x%02X".format(it) } ?: "-"}".format(activeDiagCmd!!))
+                activeDiagNgDeferred?.complete(Unit)
+            }
             pendingScanAckDeferred?.complete(false)
             emitLog("[CI-V NG] 电台拒绝指令 (FA) from=0x%02X".format(frame.from))
             return
@@ -3451,15 +4481,24 @@ class RadioSessionCoordinator(
                 CivCommands.FUNC_MONITOR -> _uiState.value.copy(monitor = on)
                 CivCommands.FUNC_VOX -> _uiState.value.copy(vox = on)
                 CivCommands.FUNC_DIAL_LOCK -> _uiState.value.copy(dialLock = on)
-                CivCommands.FUNC_TONE -> if (on) _uiState.value.copy(toneMode = ToneMode.TONE)
-                else if (_uiState.value.toneMode == ToneMode.TONE) _uiState.value.copy(toneMode = ToneMode.OFF)
-                else _uiState.value
-                CivCommands.FUNC_TSQL -> if (on) _uiState.value.copy(toneMode = ToneMode.TSQL)
-                else if (_uiState.value.toneMode == ToneMode.TSQL) _uiState.value.copy(toneMode = ToneMode.OFF)
-                else _uiState.value
-                CivCommands.FUNC_DTCS -> if (on) _uiState.value.copy(toneMode = ToneMode.DTCS)
-                else if (_uiState.value.toneMode == ToneMode.DTCS) _uiState.value.copy(toneMode = ToneMode.OFF)
-                else _uiState.value
+                CivCommands.FUNC_TONE -> {
+                    if (pendingToneFuncSub == CivCommands.FUNC_TONE) pendingToneFuncDeferred?.complete(on)
+                    if (on) _uiState.value.copy(toneMode = ToneMode.TONE)
+                    else if (_uiState.value.toneMode == ToneMode.TONE) _uiState.value.copy(toneMode = ToneMode.OFF)
+                    else _uiState.value
+                }
+                CivCommands.FUNC_TSQL -> {
+                    if (pendingToneFuncSub == CivCommands.FUNC_TSQL) pendingToneFuncDeferred?.complete(on)
+                    if (on) _uiState.value.copy(toneMode = ToneMode.TSQL)
+                    else if (_uiState.value.toneMode == ToneMode.TSQL) _uiState.value.copy(toneMode = ToneMode.OFF)
+                    else _uiState.value
+                }
+                CivCommands.FUNC_DTCS -> {
+                    if (pendingToneFuncSub == CivCommands.FUNC_DTCS) pendingToneFuncDeferred?.complete(on)
+                    if (on) _uiState.value.copy(toneMode = ToneMode.DTCS)
+                    else if (_uiState.value.toneMode == ToneMode.DTCS) _uiState.value.copy(toneMode = ToneMode.OFF)
+                    else _uiState.value
+                }
                 else -> _uiState.value
             }
             return
@@ -3468,31 +4507,61 @@ class RadioSessionCoordinator(
             _uiState.value = _uiState.value.copy(attenuatorDb = db)
             return
         }
+        if (frame.command == 0x0F && activeDiagCmd == 0x0F) {
+            val hex = frame.data.joinToString(" ") { "%02X".format(it) }
+            activeDiagRawHex = hex
+            val parsed = CivReplies.duplex(frame)
+            emitLog("[读取诊断] 0x0F RX len=${frame.data.size} hex=$hex -> $parsed")
+        }
+        if (frame.command == 0x0C && activeDiagCmd == 0x0C) {
+            val hex = frame.data.joinToString(" ") { "%02X".format(it) }
+            activeDiagRawHex = hex
+            val parsed = CivReplies.offsetFrequency(frame)
+            emitLog("[读取诊断] 0x0C RX len=${frame.data.size} hex=$hex -> $parsed")
+        }
+        if (frame.command == 0x1C && frame.subCommand == 0x03) {
+            val hex = frame.data.joinToString(" ") { "%02X".format(it) }
+            val txHz = CivReplies.txFrequency(frame)
+            if (activeDiagCmd == 0x1C && activeDiagSub == 0x03) {
+                activeDiagRawHex = hex
+                emitLog("[读取诊断] 1C 03 RX len=${frame.data.size} hex=$hex -> $txHz")
+            }
+            if (txHz != null) {
+                pendingTxFreqDeferred?.complete(txHz)
+            }
+            return
+        }
         CivReplies.duplex(frame)?.let { dup ->
+            pendingDuplexDeferred?.complete(dup)
             _uiState.value = _uiState.value.copy(duplexMode = dup)
             return
         }
         CivReplies.offsetFrequency(frame)?.let { offset ->
+            pendingOffsetDeferred?.complete(offset)
             _uiState.value = _uiState.value.copy(offsetHz = offset)
             return
         }
         CivReplies.toneFrequency(frame)?.let { tenths ->
+            pendingToneFreqDeferred?.complete(tenths)
             _uiState.value = _uiState.value.copy(toneTenthsHz = tenths)
             return
         }
         CivReplies.tsqlFrequency(frame)?.let { tenths ->
+            pendingTsqlFreqDeferred?.complete(tenths)
             _uiState.value = _uiState.value.copy(toneTenthsHz = tenths)
             return
         }
         CivReplies.dtcsCode(frame)?.let { (code, pol) ->
+            pendingDtcsDeferred?.complete(code to pol)
             _uiState.value = _uiState.value.copy(dtcsCode = code, dtcsPolarity = pol)
             return
         }
-        if (frame.command == 0xFA) {
-            emitLog("[CI-V NG] 电台拒绝指令 (FA) from=0x%02X".format(frame.from))
-            return
-        }
         if (frame.command == 0x1A && frame.subCommand == 0x00) {
+            val fullHex = frame.data.joinToString(" ") { "%02X".format(it) }
+            if (activeDiagCmd == 0x1A && activeDiagSub == 0x00) {
+                activeDiagRawHex = fullHex
+                emitLog("[读取诊断] 1A 00 RX len=${frame.data.size} hex=$fullHex")
+            }
             val hexPreview = frame.data.take(24).joinToString(" ") { "%02X".format(it) }
             val parsed = CivReplies.memoryChannel(frame)
             if (parsed == null) {
@@ -3500,6 +4569,7 @@ class RadioSessionCoordinator(
                 return
             }
             if (!parsed.isEmpty) {
+                pendingMemoryChannelDeferred?.complete(parsed)
                 emitLog("[只读信道RX] grp=${parsed.group} ch=${parsed.channel} name=${parsed.name} len=${frame.data.size}")
                 val updatedList = (_uiState.value.memoryChannels.filterNot {
                     it.group == parsed.group && it.channel == parsed.channel
@@ -3511,7 +4581,9 @@ class RadioSessionCoordinator(
                         frequencyHz = parsed.rxFrequencyHz ?: nextState.frequencyHz,
                         mode = parsed.mode ?: nextState.mode,
                         filter = parsed.filter ?: nextState.filter,
+                        dataMode = parsed.dataMode,
                         duplexMode = parsed.duplex,
+                        offsetHz = parsed.offsetHz ?: nextState.offsetHz,
                         toneMode = parsed.toneMode,
                         toneTenthsHz = parsed.toneTenthsHz ?: nextState.toneTenthsHz,
                         dtcsCode = parsed.dtcsCode ?: nextState.dtcsCode,
@@ -3519,12 +4591,159 @@ class RadioSessionCoordinator(
                     )
                 }
                 _uiState.value = nextState
+            } else {
+                pendingMemoryChannelDeferred?.complete(parsed)
             }
             return
         }
     }
 
     // ---------------- 阶段 9：频谱寻峰 / 静默哨兵 / ∂F 周边快扫 ----------------
+
+    fun setPeakDwellSeconds(seconds: Int, persist: Boolean = true) {
+        val clamped = seconds.coerceIn(AppSettingsStore.MIN_PEAK_DWELL_SECONDS, AppSettingsStore.MAX_PEAK_DWELL_SECONDS)
+        val changed = _uiState.value.peakDwellSeconds != clamped
+        _uiState.value = _uiState.value.copy(peakDwellSeconds = clamped)
+        if (persist && changed) {
+            onPeakDwellSecondsChanged?.invoke(clamped)
+            emitLog("[寻峰] 切峰停留时长已设为：${clamped}s")
+        }
+    }
+
+    fun toggleLockStrongestPeak(): Boolean = setPeakLockStrongest(!_uiState.value.peakLockStrongest)
+
+    fun setPeakLockStrongest(enabled: Boolean): Boolean {
+        if (!enabled) {
+            if (_uiState.value.peakLockStrongest) {
+                val cur = _uiState.value
+                _uiState.value = cur.copy(
+                    peakLockStrongest = false,
+                    lockedPeakFrequencyHz = null,
+                    sentinelStatusText = if (cur.sentinelEnabled) {
+                        if (cur.sentinelAutoJumpEnabled) "守听中（自动跳频开）" else "仅标峰/提示（自动跳频关）"
+                    } else {
+                        "已解除最强峰锁定"
+                    }
+                )
+                emitLog("[寻峰] 已解除最强峰锁定")
+            }
+            return true
+        }
+        val now = clock()
+        val s = _uiState.value
+        if (s.linkState != LinkState.READY || !s.capabilities.scope) {
+            onLearnFeedback?.invoke("当前链路不支持频谱寻峰")
+            return false
+        }
+        ensureScrollFForPeakOrSentinelIfNeeded()
+        val best = _uiState.value.spectrumPeaks.firstOrNull {
+            !sentinelEngine.ignoreList.isIgnored(it.frequencyHz, now)
+        }
+        if (best == null) {
+            emitLog("[寻峰] 当前频谱暂无有效信号峰，无法锁定")
+            onLearnFeedback?.invoke("暂无可用频谱峰")
+            return false
+        }
+        val targetHz = best.frequencyHz
+        clearPeakDwellState()
+        setFrequencyInternal(targetHz, isManual = false)
+        _uiState.value = _uiState.value.copy(
+            peakLockStrongest = true,
+            lockedPeakFrequencyHz = targetHz,
+            peakDwellRemainingSec = 0,
+            peakDwellPausedBySquelch = false,
+            sentinelStatusText = String.format(java.util.Locale.US, "已锁定最强峰 %.3f MHz", targetHz / 1_000_000.0)
+        )
+        emitLog("[寻峰] 已锁定最强峰：%.3f MHz".format(java.util.Locale.US, targetHz / 1_000_000.0))
+        return true
+    }
+
+    internal fun startPeakDwell(targetHz: Long, nowMs: Long = clock()) {
+        val dwellSec = _uiState.value.peakDwellSeconds.coerceIn(
+            AppSettingsStore.MIN_PEAK_DWELL_SECONDS,
+            AppSettingsStore.MAX_PEAK_DWELL_SECONDS
+        )
+        if (dwellSec <= 0) {
+            clearPeakDwellState()
+            if (_uiState.value.peakDwellRemainingSec != 0 || _uiState.value.peakDwellPausedBySquelch) {
+                _uiState.value = _uiState.value.copy(
+                    peakDwellRemainingSec = 0,
+                    peakDwellPausedBySquelch = false
+                )
+            }
+            return
+        }
+        peakDwellActive = true
+        peakDwellRemainingMs = dwellSec * 1_000L
+        peakDwellLastTickMs = nowMs
+        peakDwellTargetHz = targetHz
+        val paused = _uiState.value.sentinelSquelchHolding
+        _uiState.value = _uiState.value.copy(
+            peakDwellRemainingSec = dwellSec,
+            peakDwellPausedBySquelch = paused,
+            sentinelStatusText = formatDwellStatus(targetHz, dwellSec, paused)
+        )
+    }
+
+    internal fun clearPeakDwellState() {
+        peakDwellActive = false
+        peakDwellRemainingMs = 0L
+        peakDwellLastTickMs = 0L
+        peakDwellTargetHz = null
+    }
+
+    /**
+     * 推进「切峰停留时长」倒计时（静噪打开时自动暂停，静噪闭合后继续计时）。
+     * 返回 true 表示当前仍处于停留期内，应抑制自动跳频。
+     */
+    internal fun advancePeakDwell(nowMs: Long = clock()): Boolean {
+        if (!peakDwellActive) return false
+        val s = _uiState.value
+        val dt = (nowMs - peakDwellLastTickMs).coerceAtLeast(0L)
+        peakDwellLastTickMs = nowMs
+        if (s.sentinelSquelchHolding) {
+            val remSec = ((peakDwellRemainingMs + 999L) / 1_000L).toInt().coerceAtLeast(1)
+            val tgt = peakDwellTargetHz ?: s.frequencyHz ?: 0L
+            if (!s.peakDwellPausedBySquelch || s.peakDwellRemainingSec != remSec) {
+                _uiState.value = s.copy(
+                    peakDwellRemainingSec = remSec,
+                    peakDwellPausedBySquelch = true,
+                    sentinelStatusText = formatDwellStatus(tgt, remSec, paused = true)
+                )
+            }
+            return true
+        }
+        peakDwellRemainingMs = (peakDwellRemainingMs - dt).coerceAtLeast(0L)
+        if (peakDwellRemainingMs <= 0L) {
+            clearPeakDwellState()
+            sentinelEngine.clearJumpCooldown()
+            _uiState.value = s.copy(
+                peakDwellRemainingSec = 0,
+                peakDwellPausedBySquelch = false,
+                sentinelStatusText = if (s.sentinelEnabled) {
+                    if (s.sentinelAutoJumpEnabled) "守听中（自动跳频开）" else "仅标峰/提示（自动跳频关）"
+                } else {
+                    s.sentinelStatusText
+                }
+            )
+            return false
+        }
+        val remSec = ((peakDwellRemainingMs + 999L) / 1_000L).toInt().coerceAtLeast(1)
+        val tgt = peakDwellTargetHz ?: s.frequencyHz ?: 0L
+        if (s.peakDwellRemainingSec != remSec || s.peakDwellPausedBySquelch) {
+            _uiState.value = s.copy(
+                peakDwellRemainingSec = remSec,
+                peakDwellPausedBySquelch = false,
+                sentinelStatusText = formatDwellStatus(tgt, remSec, paused = false)
+            )
+        }
+        return true
+    }
+
+    private fun formatDwellStatus(targetHz: Long, remSec: Int, paused: Boolean): String {
+        val mhz = String.format(java.util.Locale.US, "%.3f MHz", targetHz / 1_000_000.0)
+        return if (paused) "停留 ${remSec}s（静噪中暂停）· $mhz" else "停留 ${remSec}s · $mhz"
+    }
 
     fun jumpToMaxPeak(): Boolean {
         val now = clock()
@@ -3544,8 +4763,9 @@ class RadioSessionCoordinator(
             onLearnFeedback?.invoke("暂无可用频谱峰")
             return false
         }
-        val targetHz = SpectrumPeakDetector.quantizeFreqHz(best.frequencyHz)
-        setFrequency(targetHz)
+        val targetHz = best.frequencyHz
+        setFrequencyInternal(targetHz, isManual = false)
+        startPeakDwell(targetHz, now)
         emitLog("[寻峰] 跳至最强峰：%.3f MHz".format(java.util.Locale.US, targetHz / 1_000_000.0))
         return true
     }
@@ -3568,13 +4788,19 @@ class RadioSessionCoordinator(
             onLearnFeedback?.invoke("暂无可用频谱峰")
             return false
         }
-        val cur = SpectrumPeakDetector.quantizeFreqHz(s.frequencyHz ?: 0L)
-        val tol = SpectrumPeakDetector.modeBandwidthHalfHz(s.mode)
+        val profile = SpectrumPeakDetector.modeProfile(s.mode)
+        val cur = s.frequencyHz ?: 0L
+        val tol = profile.excludeVfoRadiusHz
         val sortedByFreq = peaks.sortedBy { it.frequencyHz }
         val next = sortedByFreq.firstOrNull { it.frequencyHz > cur + tol } ?: sortedByFreq.first()
-        val targetHz = SpectrumPeakDetector.quantizeFreqHz(next.frequencyHz)
-        setFrequency(targetHz)
-        emitLog("[寻峰] 切换下一峰：%.3f MHz".format(java.util.Locale.US, targetHz / 1_000_000.0))
+        val targetHz = next.frequencyHz
+        if (s.peakLockStrongest) {
+            _uiState.value = _uiState.value.copy(peakLockStrongest = false, lockedPeakFrequencyHz = null)
+        }
+        setFrequencyInternal(targetHz, isManual = false)
+        startPeakDwell(targetHz, now)
+        val dwellNote = if (_uiState.value.peakDwellSeconds > 0) "（停留 ${_uiState.value.peakDwellSeconds}s）" else ""
+        emitLog("[寻峰] 切换下一峰：%.3f MHz$dwellNote".format(java.util.Locale.US, targetHz / 1_000_000.0))
         return true
     }
 
@@ -3642,6 +4868,26 @@ class RadioSessionCoordinator(
         )
         emitLog("[寻峰] 已清除所有忽略频点")
         onLearnFeedback?.invoke("已清除忽略频点")
+    }
+
+    fun ignoredPeakSnapshots(): List<com.ic705.protocol.scope.IgnoredPeakSnapshot> =
+        sentinelEngine.ignoreList.snapshot(clock())
+
+    fun unignorePeak(frequencyHz: Long): Boolean {
+        val now = clock()
+        val removed = sentinelEngine.ignoreList.unignore(frequencyHz, now)
+        val count = sentinelEngine.ignoreList.activeCount(now)
+        val remSec = sentinelEngine.ignoreList.maxRemainingSec(now)
+        _uiState.value = _uiState.value.copy(
+            ignoredPeakCount = count,
+            ignoredPeakMaxRemainingSec = remSec
+        )
+        if (removed) {
+            val label = String.format(java.util.Locale.US, "%.3f MHz", frequencyHz / 1_000_000.0)
+            emitLog("[寻峰] 已解除忽略频点：$label")
+            onLearnFeedback?.invoke("已解除忽略：$label")
+        }
+        return removed
     }
 
     fun setPeakThresholdDelta(delta: Int) {
@@ -3732,8 +4978,12 @@ class RadioSessionCoordinator(
         return true
     }
 
-    fun setSentinelAutoRecordEnabled(enabled: Boolean) {
+    fun setSentinelAutoRecordEnabled(enabled: Boolean, persist: Boolean = true) {
+        val changed = _uiState.value.sentinelAutoRecordEnabled != enabled
         _uiState.value = _uiState.value.copy(sentinelAutoRecordEnabled = enabled)
+        if (persist && changed) {
+            onSentinelAutoRecordChanged?.invoke(enabled)
+        }
         val ev = sentinelEngine.setRecorderEnabled(enabled, clock())
         if (ev != null) {
             handleSentinelRecorderEvent(ev)
@@ -3751,8 +5001,13 @@ class RadioSessionCoordinator(
         sentinelJumpInFlight.set(false)
         lastSentinelJumpDispatchedMs = 0L
         manualOverrideUntilMs = 0L
+        clearPeakDwellState()
         _uiState.value = _uiState.value.copy(
             sentinelEnabled = false,
+            peakLockStrongest = false,
+            lockedPeakFrequencyHz = null,
+            peakDwellRemainingSec = 0,
+            peakDwellPausedBySquelch = false,
             sentinelStatusText = "已停止（$reason）",
             spectrumPeaks = if (_uiState.value.capabilities.scope) _uiState.value.spectrumPeaks else emptyList()
         )
@@ -3761,20 +5016,80 @@ class RadioSessionCoordinator(
         emitLog("[自动寻峰] 已停止：$reason")
     }
 
+    internal fun syncScopeMetaFromSweep(sweep: ScopeSweep, now: Long) {
+        val s = _uiState.value
+        val modeChanged = s.scopeMode != sweep.mode && now - lastScopeModeCommandMs >= 400L
+        val liveSpanHz = if (!sweep.outOfRange) snapScopeSpanHz(sweep.lowHz, sweep.highHz) else null
+        val spanChanged = liveSpanHz != null && s.scopeSpanHz != liveSpanHz && now - lastScopeSpanCommandMs >= 400L
+        if (modeChanged || spanChanged) {
+            _uiState.value = s.copy(
+                scopeMode = if (modeChanged) sweep.mode else s.scopeMode,
+                scopeSpanHz = if (spanChanged) liveSpanHz!! else s.scopeSpanHz
+            )
+        }
+    }
+
+    internal fun processScopeSweepForPeaks(sweep: ScopeSweep, now: Long) {
+        val s = _uiState.value
+        lastPeakProcessMs = now
+        advancePeakDwell(now)
+        val profile = SpectrumPeakDetector.modeProfile(s.mode)
+        val detectCfg = profile.toDetectConfig()
+        sentinelEngine.excludeVfoRadiusHz = profile.excludeVfoRadiusHz
+        val peaks = peakDetector.findPeaks(sweep, maxPeaks = 5, config = detectCfg)
+        val summaries = ArrayList<SpectrumPeakSummary>(peaks.size)
+        for (i in 0 until peaks.size) {
+            val p = peaks[i]
+            summaries += SpectrumPeakSummary(
+                frequencyHz = profile.alignTuneFrequency(p.frequencyHz),
+                amplitude = p.amplitude,
+                rawAmplitude = p.rawAmplitude
+            )
+        }
+        _uiState.value = _uiState.value.copy(
+            spectrumPeaks = summaries,
+            currentNoiseFloor = peakDetector.noiseFloor,
+            ignoredPeakCount = sentinelEngine.ignoreList.activeCount(now),
+            ignoredPeakMaxRemainingSec = sentinelEngine.ignoreList.maxRemainingSec(now)
+        )
+        if (s.sentinelEnabled) {
+            handleSentinelSweep(sweep, now)
+        }
+    }
+
+    internal fun setSquelchHoldingForTest(open: Boolean) {
+        sentinelEngine.squelchHolding = open
+        _uiState.value = _uiState.value.copy(sentinelSquelchHolding = open)
+    }
+
     private fun handleSentinelSweep(sweep: ScopeSweep, now: Long) {
         val s = _uiState.value
-        val bwHalfHz = SpectrumPeakDetector.modeBandwidthHalfHz(s.mode)
-        sentinelEngine.excludeVfoRadiusHz = bwHalfHz
+        val profile = SpectrumPeakDetector.modeProfile(s.mode)
+        sentinelEngine.excludeVfoRadiusHz = profile.excludeVfoRadiusHz
         val verdict = sentinelEngine.onSweep(
             sweep = sweep,
             nowMs = now,
             isTransmitting = txController.isTransmitting,
             currentVfoHz = s.frequencyHz,
-            config = SpectrumPeakDetector.DetectConfig(
-                minSeparationHz = bwHalfHz,
-                stepAlignHz = SpectrumPeakDetector.FREQ_QUANTUM_HZ
-            )
+            config = profile.toDetectConfig()
         )
+        if (s.peakLockStrongest) {
+            val lockHz = s.lockedPeakFrequencyHz ?: s.frequencyHz ?: 0L
+            val lockLabel = String.format(java.util.Locale.US, "已锁定最强峰 %.3f MHz", lockHz / 1_000_000.0)
+            if (s.sentinelStatusText != lockLabel) {
+                _uiState.value = _uiState.value.copy(sentinelStatusText = lockLabel)
+            }
+            verdict.recorderEvent?.let { ev ->
+                handleSentinelRecorderEvent(ev)
+            }
+            return
+        }
+        if (advancePeakDwell(now)) {
+            verdict.recorderEvent?.let { ev ->
+                handleSentinelRecorderEvent(ev)
+            }
+            return
+        }
         if (now < manualOverrideUntilMs) {
             if (s.sentinelAutoJumpEnabled && s.sentinelStatusText != "手动调谐让行中…") {
                 _uiState.value = _uiState.value.copy(sentinelStatusText = "手动调谐让行中…")
@@ -3791,7 +5106,7 @@ class RadioSessionCoordinator(
             now - lastSentinelJumpDispatchedMs >= SENTINEL_JUMP_COOLDOWN_MS &&
             sentinelJumpInFlight.compareAndSet(false, true)
         ) {
-            val target = verdict.targetHz!!
+            val target = profile.alignTuneFrequency(verdict.targetHz!!)
             lastSentinelJumpDispatchedMs = now
             sentinelEngine.onAutoJumped(now)
             val active = transport
@@ -3799,14 +5114,20 @@ class RadioSessionCoordinator(
                 val addr = targetCivAddress
                 _uiState.value = _uiState.value.copy(
                     frequencyHz = target,
-                    sentinelStatusText = "抓台 %.3f MHz".format(target / 1_000_000.0)
+                    sentinelStatusText = "抓台 %.3f MHz".format(java.util.Locale.US, target / 1_000_000.0)
                 )
+                startPeakDwell(target, now)
                 scope.launch {
                     try {
                         withTimeoutOrNull(SENTINEL_SEND_TIMEOUT_MS) {
                             active.send(CivCommands.setFrequency(target, to = addr))
                         }
                     } catch (_: Throwable) {
+                        clearPeakDwellState()
+                        _uiState.value = _uiState.value.copy(
+                            peakDwellRemainingSec = 0,
+                            peakDwellPausedBySquelch = false
+                        )
                         emitLog("[自动寻峰] 跳台指令发送失败")
                     } finally {
                         sentinelJumpInFlight.set(false)
@@ -3939,12 +5260,12 @@ class RadioSessionCoordinator(
             toneTenthsHz = if (s.toneMode == ToneMode.TONE || s.toneMode == ToneMode.TSQL) s.toneTenthsHz else null,
             dtcsCode = if (s.toneMode == ToneMode.DTCS) s.dtcsCode else null,
             dtcsPolarity = if (s.toneMode == ToneMode.DTCS) s.dtcsPolarity else null,
-            scanEnabled = true
+            scanEnabled = true,
+            groupId = s.channelLibrary.activeGroupId
         )
-        val updated = s.favorites + item
-        _uiState.value = s.copy(favorites = updated)
-        onFavoritesChanged?.invoke(updated)
-        emitLog("[收藏夹] 已收藏命中频点：${item.name} (${item.frequencyHz} Hz)")
+        val updatedLib = s.channelLibrary.upsertChannel(item)
+        persistChannelLibrary(updatedLib, clearActiveIfRemoved = false)
+        emitLog("[信道库] 已存入命中频点：${item.name} (${item.frequencyHz} Hz)")
         return item
     }
 
@@ -4010,6 +5331,9 @@ class RadioSessionCoordinator(
         private const val POLL_TICK_MS = 120L
         private const val SLOW_POLL_INTERVAL_MS = 1_000L
         private const val BEFORE_DISCONNECT_TIMEOUT_MS = 800L
+        private const val OLD_DISCONNECT_TIMEOUT_MS = 1_500L
+        const val MEMORY_CHANNEL_MIN = 0
+        const val MEMORY_CHANNEL_MAX = 99
         private const val PEAK_PROCESS_INTERVAL_MS = 100L
         private const val SENTINEL_JUMP_COOLDOWN_MS = 450L
         private const val MANUAL_PEAK_DEBOUNCE_MS = 200L
@@ -4017,6 +5341,16 @@ class RadioSessionCoordinator(
         private const val SENTINEL_SEND_TIMEOUT_MS = 1_500L
         private const val PLAN_A_RECENTER_THROTTLE_MS = 1_500L
         const val AUDIO_STATS_THROTTLE_MS = 350L
+        const val QSO_SOFT_QUOTA_BYTES = 200L * 1024L * 1024L
+        const val QSO_MIN_FREE_BYTES = 50L * 1024L * 1024L
+
+        fun buildQsoStorageWarning(totalBytes: Long, usableFreeBytes: Long): String? = when {
+            usableFreeBytes in 1L until QSO_MIN_FREE_BYTES ->
+                "剩余空间仅 ${usableFreeBytes / (1024L * 1024L)} MB，请及时导出清理"
+            totalBytes >= QSO_SOFT_QUOTA_BYTES ->
+                "录音已占 ${String.format(java.util.Locale.US, "%.1f MB", totalBytes / (1024.0 * 1024.0))}，建议导出清理"
+            else -> null
+        }
 
         fun shouldEmitAudioStats(
             prev: AudioStats,
@@ -4035,6 +5369,14 @@ class RadioSessionCoordinator(
         val SCOPE_SPANS_HZ = longArrayOf(
             2_500L, 5_000L, 10_000L, 25_000L, 50_000L, 100_000L, 250_000L, 500_000L
         )
+
+        /** 将 0x27 00 实时频谱帧边沿换算的半跨度映射到最接近的标准 SPAN 档位。 */
+        fun snapScopeSpanHz(lowHz: Long, highHz: Long): Long? {
+            if (highHz <= lowHz) return null
+            val halfSpanHz = (highHz - lowHz) / 2L
+            if (halfSpanHz <= 0L) return null
+            return SCOPE_SPANS_HZ.minByOrNull { kotlin.math.abs(it - halfSpanHz) }
+        }
         val CYCLE_MODES = listOf(
             Mode.LSB, Mode.USB, Mode.FM, Mode.AM, Mode.CW, Mode.RTTY, Mode.DV
         )

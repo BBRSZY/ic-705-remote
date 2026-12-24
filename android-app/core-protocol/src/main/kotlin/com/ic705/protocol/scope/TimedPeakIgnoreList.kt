@@ -15,6 +15,12 @@ data class IgnoredPeakEntry(
     val expiresAtMs: Long,
 )
 
+/** 供 UI 弹窗展示的单条忽略频点快照（含剩余秒数）。 */
+data class IgnoredPeakSnapshot(
+    val frequencyHz: Long,
+    val remainingSec: Int,
+)
+
 /**
  * 定时忽略列表（纯 JVM，无 `android.*` 依赖）。
  *
@@ -118,6 +124,22 @@ class TimedPeakIgnoreList(
     /** 清空全部条目（无论是否过期）。 */
     fun clear() {
         entries.clear()
+    }
+
+    /** 解除指定频点（按 1 kHz 量化匹配中心频点或容差覆盖项）；返回是否有条目被移除。 */
+    fun unignore(frequencyHz: Long, nowMs: Long): Boolean {
+        pruneExpired(nowMs)
+        val qFreq = quantizeHz(frequencyHz)
+        return entries.removeAll { it.frequencyHz == qFreq || covers(it, qFreq) }
+    }
+
+    /** 返回当前有效忽略频点快照列表（按过期时间升序，附带向上取整剩余秒数）。 */
+    fun snapshot(nowMs: Long): List<IgnoredPeakSnapshot> {
+        pruneExpired(nowMs)
+        return entries.sortedBy { it.expiresAtMs }.map { entry ->
+            val remSec = ((entry.expiresAtMs - nowMs + 999L) / 1000L).toInt().coerceAtLeast(0)
+            IgnoredPeakSnapshot(frequencyHz = entry.frequencyHz, remainingSec = remSec)
+        }
     }
 
     /** 入参须已量化，避免重复运算。 */

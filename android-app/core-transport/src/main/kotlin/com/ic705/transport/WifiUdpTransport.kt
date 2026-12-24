@@ -7,6 +7,7 @@ import com.ic705.protocol.civ.CivReassembler
 import com.ic705.protocol.state.TxCommand
 import com.ic705.protocol.transport.AudioTransport
 import com.ic705.protocol.transport.ConnectionStateMachine
+import com.ic705.protocol.transport.LinkRttSmoother
 import com.ic705.protocol.transport.LinkState
 import com.ic705.protocol.transport.PttCommandChannel
 import com.ic705.protocol.transport.PttResultListener
@@ -55,7 +56,8 @@ import kotlin.random.Random
  */
 class WifiUdpTransport(
     private val binder: SocketBinder,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : RadioTransport, AudioTransport, PttCommandChannel {
 
     override val kind: TransportKind = TransportKind.WIFI_UDP
@@ -85,6 +87,13 @@ class WifiUdpTransport(
 
     private val _heartbeats = MutableSharedFlow<Long>(extraBufferCapacity = 64)
     override val heartbeats: SharedFlow<Long> = _heartbeats.asSharedFlow()
+
+    private val _linkRttMs = MutableStateFlow<Int?>(null)
+    override val linkRttMs: StateFlow<Int?> = _linkRttMs.asStateFlow()
+
+    private val pingLock = Any()
+    private val pendingPingSentAtMs = LinkedHashMap<Int, Long>(MAX_PENDING_PINGS)
+    private val rttSmoother = LinkRttSmoother()
 
     private val _incomingAudio = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
     override val incomingAudio: SharedFlow<ByteArray> = _incomingAudio.asSharedFlow()
@@ -138,6 +147,7 @@ class WifiUdpTransport(
     private var civTrackedSeq: Int = 1
     private var audioTxSeq: Int = 1
     private var civOpened: Boolean = false
+    @Volatile
     private var rigAddress: InetAddress? = null
     private val audioSendLock = Any()
 
@@ -182,6 +192,10 @@ class WifiUdpTransport(
             fsm.onDisconnected()
             fsm.onConnectRequested()
             publishState()
+            log(
+                TransportLog.Level.INFO,
+                "────────── 开始新连接会话（${wifi.host}:${wifi.controlPort}）──────────"
+            )
             while (isActive && !stopRequested) {
                 val ok = try {
                     handshake()
@@ -209,6 +223,7 @@ class WifiUdpTransport(
                     monitorUntilLost()
                     if (!isActive || stopRequested) break
                     // 先立刻切出 READY，绝不让 UI 停在假在线状态等待 socket 收尾
+                    resetRtt()
                     fsm.onLinkLost()
                     publishState()
                     log(TransportLog.Level.WARN, "链路失效，准备重连")
@@ -241,6 +256,7 @@ class WifiUdpTransport(
         withContext(Dispatchers.IO) { teardownSockets() }
         sessionJob?.cancelAndJoin()
         sessionJob = null
+        resetRtt()
         fsm.onDisconnected()
         publishState()
         log(TransportLog.Level.INFO, "已断开连接")
@@ -305,6 +321,7 @@ class WifiUdpTransport(
         val cfg = cfg ?: return false
 
         reassembler.reset()
+        resetRtt()
         rigCivPort = 0
         rigAudioPort = 0
         rigName = ""
@@ -355,6 +372,7 @@ class WifiUdpTransport(
                     val now = clock()
                     lastPingReplyAtMs = now
                     _heartbeats.tryEmit(now)
+                    recordPingReplyRtt(ping.seq)
                 } else if (ping != null && remoteId != 0L) {
                     // 电台也要求我们按时回 PING：不回它就会判定客户端离线并踢掉会话。
                     sendRaw(
@@ -396,7 +414,8 @@ class WifiUdpTransport(
             predicate = { UdpProtocol.type(it) == UdpProtocol.TYPE_READY }
         ) ?: return fail("电台没有进入 READY")
 
-        log(TransportLog.Level.INFO, "③ 发送登录（用户 ${cfg.user}）")
+        val userDisplay = cfg.user.ifEmpty { "<空>" }
+        log(TransportLog.Level.INFO, "③ 发送登录（用户 $userDisplay）")
         val loginPkt = trackControl(
             UdpProtocol.login(
                 UdpProtocol.LoginRequest(
@@ -420,8 +439,7 @@ class WifiUdpTransport(
 
         val login = UdpProtocol.parseLoginResponse(loginReply) ?: return fail("登录响应格式非法")
         if (login.error != 0L) {
-            val isAuthRejected = (login.error == 0xFEFFFFFFL || login.error == 0xFFFFFFFFL)
-            if (isAuthRejected) {
+            if (isFatalLoginError(login.error)) {
                 fail("认证被拒绝，错误码 0x%X（检查用户名/密码）".format(login.error))
                 throw FatalHandshakeException("认证被拒绝：error=0x%X".format(login.error))
             }
@@ -614,6 +632,7 @@ class WifiUdpTransport(
                 return
             }
             val seq = pingSeq++ and 0xFFFF
+            recordPingSent(seq)
             sendRaw(
                 controlSocket, cfg.host, cfg.controlPort,
                 UdpProtocol.ping(seq, localId, remoteId, now)
@@ -729,11 +748,19 @@ class WifiUdpTransport(
         val socket = civSocket ?: return false
         val cfg = cfg ?: return false
         if (rigCivPort <= 0 || civRemoteId == 0L) return false
+        val addr = rigAddress ?: try {
+            withContext(Dispatchers.IO) {
+                InetAddress.getByName(cfg.host).also { rigAddress = it }
+            }
+        } catch (t: Throwable) {
+            log(TransportLog.Level.WARN, "CI-V 地址解析失败：${t::class.simpleName}: ${t.message ?: ""}")
+            return false
+        }
         return sendMutex.withLock {
             val packet = trackCiv(UdpProtocol.wrapCiv(frame.encode(), civLocalId, civRemoteId, civSeq++))
             try {
                 withContext(Dispatchers.IO) {
-                    socket.send(DatagramPacket(packet, packet.size, InetAddress.getByName(cfg.host), rigCivPort))
+                    socket.send(DatagramPacket(packet, packet.size, addr, rigCivPort))
                 }
                 true
             } catch (t: Throwable) {
@@ -842,6 +869,37 @@ class WifiUdpTransport(
         controlChannel = null
         civChannel = null
         audioChannel = null
+        resetRtt()
+    }
+
+    private fun recordPingSent(seq: Int) {
+        val sentAtMs = monotonicClockMs()
+        synchronized(pingLock) {
+            pendingPingSentAtMs[seq] = sentAtMs
+            while (pendingPingSentAtMs.size > MAX_PENDING_PINGS) {
+                val oldest = pendingPingSentAtMs.keys.firstOrNull() ?: break
+                pendingPingSentAtMs.remove(oldest)
+            }
+        }
+    }
+
+    private fun recordPingReplyRtt(seq: Int) {
+        val replyAtMs = monotonicClockMs()
+        val smoothed = synchronized(pingLock) {
+            val sentAtMs = pendingPingSentAtMs.remove(seq) ?: return@synchronized null
+            rttSmoother.addSample(replyAtMs - sentAtMs)
+        }
+        if (smoothed != null) {
+            _linkRttMs.value = smoothed
+        }
+    }
+
+    private fun resetRtt() {
+        synchronized(pingLock) {
+            pendingPingSentAtMs.clear()
+            rttSmoother.reset()
+        }
+        _linkRttMs.value = null
     }
 
     private fun DatagramSocket.closeQuietly() {
@@ -877,13 +935,23 @@ class WifiUdpTransport(
     /** 不可恢复的握手失败（密码错、电台忙、端口为 0）：重试没有意义。 */
     private class FatalHandshakeException(message: String) : Exception(message)
 
-    private companion object {
-        const val READ_TIMEOUT_MS = 500L
+    companion object {
+        /** IC-705 大端登录错误码（UdpProtocol.readBe32 偏移 0x30）：用户名或密码错误，立即终止重连。 */
+        const val LOGIN_ERROR_AUTH_REJECTED: Long = 0xFFFFFFFEL
+
+        /** IC-705 大端登录错误码：会话/登录被电台拒绝，立即终止重连。 */
+        const val LOGIN_ERROR_REJECTED_GENERIC: Long = 0xFFFFFFFFL
+
+        internal fun isFatalLoginError(error: Long): Boolean =
+            error == LOGIN_ERROR_AUTH_REJECTED || error == LOGIN_ERROR_REJECTED_GENERIC
+
+        private const val READ_TIMEOUT_MS = 500L
         const val PING_INTERVAL_MS = 500L
         const val HEARTBEAT_TIMEOUT_MS = 3_500L
         const val TOKEN_RENEWAL_INTERVAL_MS = 60_000L
         const val MAX_TX_HISTORY = 256
         const val MAX_AUDIO_HISTORY = 128
+        const val MAX_PENDING_PINGS = 16
 
         /** 临时排查开关：真机握手阶段打印收发包头，已定位稳定默认关闭。 */
         const val DEBUG_PACKETS = false

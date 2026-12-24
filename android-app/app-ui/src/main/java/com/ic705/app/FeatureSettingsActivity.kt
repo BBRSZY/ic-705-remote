@@ -85,6 +85,9 @@ class FeatureSettingsActivity : AppCompatActivity() {
     private var lastBluetoothModeFlag: Boolean? = null
     private var physicalKeysSubpageTitle: String = "实体按键与 Fn 组合键"
     private val tileBadgeViews = mutableMapOf<IcomMenuTarget, TextView>()
+    private var channelLibraryPanelBinder: ChannelLibraryPanelBinder? = null
+    private var lastRenderedModuleOrder: List<MainPanelModule>? = null
+    private lateinit var channelBackupController: ChannelLibraryBackupController
 
     private val pickTxTailAudioDocLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -101,6 +104,7 @@ class FeatureSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         isLightTheme = ThemeHelper.applyActivityTheme(this)
         super.onCreate(savedInstanceState)
+        channelBackupController = ChannelLibraryBackupController(this) { coordinator }
         binding = ActivityFeatureSettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
         editionProfile.layoutPolicy.applyWindowInsets(this, binding.root)
@@ -141,6 +145,14 @@ class FeatureSettingsActivity : AppCompatActivity() {
         })
         restoreInputs()
         setupListeners()
+        channelLibraryPanelBinder = ChannelLibraryPanelBinder(
+            activity = this,
+            coordinator = coordinator,
+            isLightTheme = isLightTheme,
+            container = binding.channelLibraryRepeaterContainer,
+            onBackupClick = { channelBackupController.showBackupDialog() }
+        )
+        channelLibraryPanelBinder?.render(coordinator.uiState.value)
         renderMenuGrid()
         applyActiveView(activeView)
         observeHost()
@@ -396,7 +408,7 @@ class FeatureSettingsActivity : AppCompatActivity() {
 
     private fun resolveMenuIconRes(target: IcomMenuTarget): Int = when (target) {
         IcomMenuTarget.PEAK_SENTINEL -> R.drawable.ic_icom_menu_peak
-        IcomMenuTarget.FAVORITE_SCAN -> R.drawable.ic_icom_menu_scan
+        IcomMenuTarget.CHANNEL_LIBRARY -> R.drawable.ic_icom_menu_channels
         IcomMenuTarget.SWR_SWEEP -> R.drawable.ic_icom_menu_swr
         IcomMenuTarget.VOICE_REPLAY -> R.drawable.ic_icom_menu_record
         IcomMenuTarget.SUBPAGE_TX_TAIL -> R.drawable.ic_icom_menu_mdc
@@ -409,18 +421,16 @@ class FeatureSettingsActivity : AppCompatActivity() {
     private fun onMenuItemClicked(item: IcomMenuItem) {
         when (item.target) {
             IcomMenuTarget.PEAK_SENTINEL -> {
-                if (coordinator.uiState.value.transportKind == TransportKind.BLUETOOTH_SPP) {
-                    toast("当前为蓝牙模式，频谱寻峰需 Wi-Fi 频谱数据")
-                }
                 DeltaFScanDialog.show(
                     this,
                     coordinator,
                     isLightTheme,
-                    DeltaFScanDialog.DialogMode.PEAK_SENTINEL_ONLY
+                    DeltaFScanDialog.DialogMode.PEAK_SENTINEL_ONLY,
+                    initialTab = null
                 )
             }
-            IcomMenuTarget.FAVORITE_SCAN -> {
-                FavoriteChannelsDialog.show(this, coordinator, isLightTheme)
+            IcomMenuTarget.CHANNEL_LIBRARY -> {
+                ChannelLibraryDialog.show(this, coordinator, isLightTheme)
             }
             IcomMenuTarget.SWR_SWEEP -> {
                 SwrSweepDialog.show(this, coordinator, isLightTheme)
@@ -558,6 +568,10 @@ class FeatureSettingsActivity : AppCompatActivity() {
             if (!suppressVisibilityEvents) {
                 coordinator.setMicPrewarmEnabled(isChecked)
             }
+        }
+        binding.resetModuleOrderButton.setOnClickListener {
+            coordinator.resetMainModuleOrder()
+            toast("已恢复默认模块顺序")
         }
 
         binding.scopeFpsSpinnerBox.setOnClickListener { binding.scopeFpsSpinner.performClick() }
@@ -1182,6 +1196,19 @@ class FeatureSettingsActivity : AppCompatActivity() {
     }
 
     private fun setupTxMeterControls() {
+        val minCount = editionProfile.layoutPolicy.txMeterMinCount
+        val maxCount = editionProfile.layoutPolicy.txMeterMaxCount
+        binding.txMeterCount1Button.visibility = if (minCount <= 1) View.VISIBLE else View.GONE
+        binding.txMeterCount2Button.visibility = if (2 in minCount..maxCount) View.VISIBLE else View.GONE
+        binding.txMeterCount3Button.visibility = if (3 in minCount..maxCount) View.VISIBLE else View.GONE
+        binding.txMeterCount4Button.visibility = if (4 in minCount..maxCount) View.VISIBLE else View.GONE
+        binding.txMeterCount5Button.visibility = if (5 in minCount..maxCount) View.VISIBLE else View.GONE
+        binding.txMeterCount6Button.visibility = if (maxCount >= 6) View.VISIBLE else View.GONE
+
+        binding.txMeterCount1Button.setOnClickListener {
+            val s = coordinator.uiState.value
+            coordinator.setTxMeterConfig(1, s.txMeterIds)
+        }
         binding.txMeterCount2Button.setOnClickListener {
             val s = coordinator.uiState.value
             coordinator.setTxMeterConfig(2, s.txMeterIds)
@@ -1189,6 +1216,18 @@ class FeatureSettingsActivity : AppCompatActivity() {
         binding.txMeterCount3Button.setOnClickListener {
             val s = coordinator.uiState.value
             coordinator.setTxMeterConfig(3, s.txMeterIds)
+        }
+        binding.txMeterCount4Button.setOnClickListener {
+            val s = coordinator.uiState.value
+            coordinator.setTxMeterConfig(4, s.txMeterIds)
+        }
+        binding.txMeterCount5Button.setOnClickListener {
+            val s = coordinator.uiState.value
+            coordinator.setTxMeterConfig(5, s.txMeterIds)
+        }
+        binding.txMeterCount6Button.setOnClickListener {
+            val s = coordinator.uiState.value
+            coordinator.setTxMeterConfig(6, s.txMeterIds)
         }
         val meterButtons = listOf(
             binding.txMeterPoButton to MeterId.POWER,
@@ -1233,7 +1272,7 @@ class FeatureSettingsActivity : AppCompatActivity() {
                 }
                 launch {
                     coordinator.openFavoritesEvents.collect {
-                        FavoriteChannelsDialog.show(this@FeatureSettingsActivity, coordinator, isLightTheme)
+                        ChannelLibraryDialog.show(this@FeatureSettingsActivity, coordinator, isLightTheme)
                     }
                 }
             }
@@ -1303,8 +1342,12 @@ class FeatureSettingsActivity : AppCompatActivity() {
             suppressScopeFpsEvents = false
         }
 
+        styleToggle(binding.txMeterCount1Button, s.txMeterCount == 1)
         styleToggle(binding.txMeterCount2Button, s.txMeterCount == 2)
         styleToggle(binding.txMeterCount3Button, s.txMeterCount == 3)
+        styleToggle(binding.txMeterCount4Button, s.txMeterCount == 4)
+        styleToggle(binding.txMeterCount5Button, s.txMeterCount == 5)
+        styleToggle(binding.txMeterCount6Button, s.txMeterCount == 6)
         styleToggle(binding.txMeterPoButton, MeterId.POWER in s.txMeterIds)
         styleToggle(binding.txMeterSwrButton, MeterId.SWR in s.txMeterIds)
         styleToggle(binding.txMeterAlcButton, MeterId.ALC in s.txMeterIds)
@@ -1342,7 +1385,68 @@ class FeatureSettingsActivity : AppCompatActivity() {
         }
 
         RepeaterModuleBinder.render(binding, coordinator)
+        channelLibraryPanelBinder?.render(s)
+        renderModuleOrderSection(s.mainModuleOrder)
         renderTxTailSection(s)
+    }
+
+    private fun renderModuleOrderSection(order: List<MainPanelModule>) {
+        if (lastRenderedModuleOrder == order) return
+        lastRenderedModuleOrder = order
+        val container = binding.moduleOrderListContainer
+        container.layoutTransition = null
+        container.removeAllViews()
+        val density = resources.displayMetrics.density
+        val miniH = resources.getDimensionPixelSize(R.dimen.ic705_btn_compact_height)
+            .coerceAtLeast((34 * density).toInt())
+        val miniW = (38 * density).toInt()
+        val gapPx = (4 * density).toInt()
+        val primaryColor = ContextCompat.getColor(
+            this,
+            if (isLightTheme) R.color.ic705_light_text_primary else R.color.ic705_text_primary
+        )
+        val captionPx = resources.getDimension(R.dimen.ic705_body_text_size)
+
+        order.forEachIndexed { idx, mod ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, (3 * density).toInt(), 0, (3 * density).toInt())
+                layoutTransition = null
+            }
+            val labelTv = TextView(this).apply {
+                text = "${idx + 1}. ${mod.label}"
+                setTextColor(primaryColor)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, captionPx)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                includeFontPadding = false
+            }
+            fun mkMoveBtn(symbol: String, enabled: Boolean) = Button(this).apply {
+                text = symbol
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = miniH
+                minimumHeight = miniH
+                includeFontPadding = false
+                setPadding(0, 0, 0, 0)
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.35f
+                ThemeHelper.styleToggleButton(this, active = false, isLight = isLightTheme)
+            }
+            val upBtn = mkMoveBtn("↑", idx > 0).apply {
+                setOnClickListener { coordinator.moveMainModuleUp(mod) }
+            }
+            val downBtn = mkMoveBtn("↓", idx < order.lastIndex).apply {
+                setOnClickListener { coordinator.moveMainModuleDown(mod) }
+            }
+            row.addView(labelTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = gapPx
+            })
+            row.addView(upBtn, LinearLayout.LayoutParams(miniW, miniH).apply { marginEnd = gapPx })
+            row.addView(downBtn, LinearLayout.LayoutParams(miniW, miniH))
+            container.addView(row)
+        }
     }
 
     private fun switchTheme(mode: AppThemeMode) {

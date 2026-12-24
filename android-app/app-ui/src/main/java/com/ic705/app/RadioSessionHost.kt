@@ -61,7 +61,9 @@ object RadioSessionHost {
         audioEngine = audioEngine,
         hardwareKeyPolicy = editionProfile.pttKeyPolicy.hardwareKeyPolicy,
         supportsBluetoothVoice = editionProfile.supportsBluetoothVoice,
-        supportsBluetoothLocalFileTx = editionProfile.supportsBluetoothLocalFileTx
+        supportsBluetoothLocalFileTx = editionProfile.supportsBluetoothLocalFileTx,
+        txMeterMinCount = editionProfile.layoutPolicy.txMeterMinCount,
+        txMeterMaxCount = editionProfile.layoutPolicy.txMeterMaxCount
     )
 
     private val logLock = Any()
@@ -110,11 +112,17 @@ object RadioSessionHost {
                 showQuickVoiceSlots = visibility.showQuickVoiceSlots
             )
 
-            val txMeterPrefs = store.loadTxMeterPrefs()
+            val txMin = editionProfile.layoutPolicy.txMeterMinCount
+            val txMax = editionProfile.layoutPolicy.txMeterMaxCount
+            val txMeterPrefs = store.loadTxMeterPrefs(minCount = txMin, maxCount = txMax)
             coordinator.setTxMeterConfig(txMeterPrefs.count, txMeterPrefs.selectedIds)
             coordinator.onTxMeterPrefsChanged = { count, ids ->
                 appContext?.let {
-                    AppSettingsStore.fromContext(it).saveTxMeterPrefs(TxMeterPrefs(count, ids))
+                    AppSettingsStore.fromContext(it).saveTxMeterPrefs(
+                        TxMeterPrefs(count, ids),
+                        minCount = txMin,
+                        maxCount = txMax
+                    )
                 }
             }
 
@@ -147,6 +155,13 @@ object RadioSessionHost {
                 }
             }
 
+            coordinator.setMainModuleOrder(store.loadMainModuleOrder(), persist = false)
+            coordinator.onMainModuleOrderChanged = { order ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveMainModuleOrder(order)
+                }
+            }
+
             coordinator.setAutoReconnectEnabled(store.loadAutoReconnectEnabled(), persist = false)
             coordinator.onAutoReconnectChanged = { enabled ->
                 appContext?.let {
@@ -172,7 +187,12 @@ object RadioSessionHost {
                 }
             }
 
-            coordinator.loadFavorites(FavoriteChannelsStore.fromContext(app).load())
+            coordinator.loadChannelLibrary(FavoriteChannelsStore.fromContext(app).loadLibrary())
+            coordinator.onChannelLibraryChanged = { library ->
+                appContext?.let {
+                    FavoriteChannelsStore.fromContext(it).saveLibrary(library)
+                }
+            }
             coordinator.onFavoritesChanged = { list ->
                 appContext?.let {
                     FavoriteChannelsStore.fromContext(it).save(list)
@@ -182,6 +202,12 @@ object RadioSessionHost {
             coordinator.onScanSpeedChanged = { preset ->
                 appContext?.let {
                     AppSettingsStore.fromContext(it).saveScanSpeedPreset(preset)
+                }
+            }
+            coordinator.setChannelScanScope(store.loadChannelScanScope())
+            coordinator.onScanScopeChanged = { scanScope ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveChannelScanScope(scanScope)
                 }
             }
             coordinator.setPeakThresholdDelta(store.loadPeakThresholdDelta())
@@ -196,10 +222,28 @@ object RadioSessionHost {
                     AppSettingsStore.fromContext(it).saveSentinelAutoJumpEnabled(enabled)
                 }
             }
+            coordinator.setSentinelAutoRecordEnabled(store.loadSentinelAutoRecordEnabled(), persist = false)
+            coordinator.onSentinelAutoRecordChanged = { enabled ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveSentinelAutoRecordEnabled(enabled)
+                }
+            }
+            coordinator.setAppChannelPrimaryDisplay(store.loadAppChannelPrimaryDisplay(), persist = false)
+            coordinator.onAppChannelPrimaryDisplayChanged = { mode ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).saveAppChannelPrimaryDisplay(mode)
+                }
+            }
             coordinator.setPeakWindowStrategy(store.loadPeakWindowStrategy())
             coordinator.onPeakWindowStrategyChanged = { strategy ->
                 appContext?.let {
                     AppSettingsStore.fromContext(it).savePeakWindowStrategy(strategy)
+                }
+            }
+            coordinator.setPeakDwellSeconds(store.loadPeakDwellSeconds(), persist = false)
+            coordinator.onPeakDwellSecondsChanged = { sec ->
+                appContext?.let {
+                    AppSettingsStore.fromContext(it).savePeakDwellSeconds(sec)
                 }
             }
             val savedTxTail = store.loadTxTailPrefs()

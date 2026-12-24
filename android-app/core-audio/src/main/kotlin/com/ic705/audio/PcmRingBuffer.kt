@@ -59,6 +59,10 @@ class PcmRingBuffer(
 
     fun availableBytes(): Int = synchronized(lock) { filledBytes }
 
+    fun availableSeconds(): Int = synchronized(lock) {
+        if (bytesPerSecond <= 0) 0 else (filledBytes / bytesPerSecond)
+    }
+
     fun clear() {
         synchronized(lock) {
             writePos = 0

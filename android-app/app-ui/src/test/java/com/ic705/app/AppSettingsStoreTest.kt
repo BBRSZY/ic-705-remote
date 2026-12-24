@@ -49,8 +49,11 @@ class AppSettingsStoreTest {
         val backing = InMemoryStorage()
         val store1 = AppSettingsStore(backing)
 
-        // 默认隐藏多用表，保留频谱、功能电平与主界面 PTT 触摸发射
-        assertEquals(MainModuleVisibility(false, true, true, true), store1.loadModuleVisibility())
+        // 新装默认全选全部模块（含多用表与极速 PTT）
+        assertEquals(MainModuleVisibility(true, true, true, true, true, true, true, true), store1.loadModuleVisibility())
+        assertTrue(store1.loadMicPrewarmEnabled())
+        assertFalse(store1.loadSentinelAutoRecordEnabled())
+        assertEquals(AppChannelPrimaryDisplay.CHANNEL_NAME, store1.loadAppChannelPrimaryDisplay())
 
         // 关闭多用表、频谱与主界面 PTT 触摸发射，仅保留功能与电平
         val updated = MainModuleVisibility(
@@ -150,14 +153,79 @@ class AppSettingsStoreTest {
         val backing = InMemoryStorage()
         val store1 = AppSettingsStore(backing)
         val defaults = store1.loadTxMeterPrefs()
-        assertEquals(2, defaults.count)
-        assertEquals(listOf(MeterId.POWER, MeterId.SWR), defaults.selectedIds)
+        assertEquals(3, defaults.count)
+        assertEquals(listOf(MeterId.POWER, MeterId.SWR, MeterId.ALC), defaults.selectedIds)
+
+        val genericDefaults = store1.loadTxMeterPrefs(minCount = 1, maxCount = 6)
+        assertEquals(6, genericDefaults.count)
+        assertEquals(AppSettingsStore.ALLOWED_TX_METERS, genericDefaults.selectedIds)
 
         store1.saveTxMeterPrefs(TxMeterPrefs(3, listOf(MeterId.SWR, MeterId.ID, MeterId.VD)))
         val store2 = AppSettingsStore(backing)
         val loaded = store2.loadTxMeterPrefs()
         assertEquals(3, loaded.count)
         assertEquals(listOf(MeterId.SWR, MeterId.ID, MeterId.VD), loaded.selectedIds)
+    }
+
+    @Test
+    fun txMeterPrefsSupportExpandedRangeOneToSixAndClampOutliers() {
+        val backing = InMemoryStorage()
+        val store = AppSettingsStore(backing)
+
+        val allSix = listOf(
+            MeterId.POWER, MeterId.SWR, MeterId.ALC,
+            MeterId.COMP, MeterId.VD, MeterId.ID
+        )
+        store.saveTxMeterPrefs(TxMeterPrefs(6, allSix), minCount = 1, maxCount = 6)
+        val loaded6 = store.loadTxMeterPrefs(minCount = 1, maxCount = 6)
+        assertEquals(6, loaded6.count)
+        assertEquals(allSix, loaded6.selectedIds)
+
+        store.saveTxMeterPrefs(TxMeterPrefs(5, allSix), minCount = 1, maxCount = 6)
+        val loaded5 = store.loadTxMeterPrefs(minCount = 1, maxCount = 6)
+        assertEquals(5, loaded5.count)
+        assertEquals(allSix.take(5), loaded5.selectedIds)
+
+        // 旧范围（2..3）加载时自动安全收敛至 3 项，保证 bodycam 兼容
+        val loadedClamped = store.loadTxMeterPrefs(minCount = 2, maxCount = 3)
+        assertEquals(3, loadedClamped.count)
+        assertEquals(listOf(MeterId.POWER, MeterId.SWR, MeterId.ALC), loadedClamped.selectedIds)
+
+        store.saveTxMeterPrefs(TxMeterPrefs(1, listOf(MeterId.ALC)), minCount = 1, maxCount = 6)
+        val loaded1 = store.loadTxMeterPrefs(minCount = 1, maxCount = 6)
+        assertEquals(1, loaded1.count)
+        assertEquals(listOf(MeterId.ALC), loaded1.selectedIds)
+    }
+
+    @Test
+    fun wifiPrefsTrimHostAndUserAndValidatorBlocksEmptyUser() {
+        val backing = InMemoryStorage()
+        val store = AppSettingsStore(backing)
+        store.saveWifiPrefs(
+            WifiConnectionPrefs(
+                host = "  192.0.2.10  ",
+                port = 50001,
+                user = "  testuser  ",
+                password = " p@ss ",
+                civAddressHex = " a4 "
+            )
+        )
+        val loaded = store.loadWifiPrefs()
+        assertEquals("192.0.2.10", loaded.host)
+        assertEquals("testuser", loaded.user)
+        assertEquals(" p@ss ", loaded.password)
+        assertEquals("A4", loaded.civAddressHex)
+
+        val emptyUser = WifiSettingsValidator.validate("192.0.2.10", "50001", "   ", "secret", "A4")
+        assertTrue(emptyUser is WifiSettingsValidationResult.Invalid)
+        assertTrue((emptyUser as WifiSettingsValidationResult.Invalid).message.contains("用户名"))
+
+        val valid = WifiSettingsValidator.validate(" 192.0.2.10 ", " 50001 ", " testuser ", "secret", " a4 ")
+        assertTrue(valid is WifiSettingsValidationResult.Valid)
+        val vPrefs = (valid as WifiSettingsValidationResult.Valid).prefs
+        assertEquals("192.0.2.10", vPrefs.host)
+        assertEquals("testuser", vPrefs.user)
+        assertEquals("A4", vPrefs.civAddressHex)
     }
 
     @Test
@@ -174,14 +242,14 @@ class AppSettingsStoreTest {
     }
 
     @Test
-    fun micPrewarmPersistsAndDefaultsToFalse() {
+    fun micPrewarmPersistsAndDefaultsToTrue() {
         val backing = InMemoryStorage()
         val store1 = AppSettingsStore(backing)
-        assertFalse(store1.loadMicPrewarmEnabled())
+        assertTrue(store1.loadMicPrewarmEnabled())
 
-        store1.saveMicPrewarmEnabled(true)
+        store1.saveMicPrewarmEnabled(false)
         val store2 = AppSettingsStore(backing)
-        assertTrue(store2.loadMicPrewarmEnabled())
+        assertFalse(store2.loadMicPrewarmEnabled())
     }
 
     @Test
@@ -355,5 +423,94 @@ class AppSettingsStoreTest {
         assertEquals("未设置", slots2[0].shortLabel())
         assertEquals("ba7ndz", slots2[1].displayName)
         assertEquals("beacon", slots2[5].displayName)
+    }
+
+    @Test
+    fun mainModuleOrderNormalizesMovesAndPersists() {
+        val backing = InMemoryStorage()
+        val store1 = AppSettingsStore(backing)
+
+        assertEquals(MainPanelModule.DEFAULT_ORDER, store1.loadMainModuleOrder())
+
+        // Deduplicate, ignore unknown IDs, append missing modules in default order
+        val normalized = MainPanelModule.normalizeOrder(
+            listOf("controls", "unknown_mod", "controls", "meters")
+        )
+        assertEquals(
+            listOf(
+                MainPanelModule.CONTROLS,
+                MainPanelModule.METERS,
+                MainPanelModule.SCOPE,
+                MainPanelModule.QUICK_SCAN_PEAK,
+                MainPanelModule.QUICK_AUDIO_VOICE
+            ),
+            normalized
+        )
+
+        val movedUp = MainPanelModule.moveUp(normalized, MainPanelModule.SCOPE)
+        assertEquals(MainPanelModule.SCOPE, movedUp[1])
+        assertEquals(MainPanelModule.METERS, movedUp[2])
+
+        val movedDown = MainPanelModule.moveDown(movedUp, MainPanelModule.CONTROLS)
+        assertEquals(MainPanelModule.SCOPE, movedDown[0])
+        assertEquals(MainPanelModule.CONTROLS, movedDown[1])
+
+        // Boundaries are no-ops
+        assertEquals(movedDown, MainPanelModule.moveUp(movedDown, MainPanelModule.SCOPE))
+        assertEquals(movedDown, MainPanelModule.moveDown(movedDown, MainPanelModule.QUICK_AUDIO_VOICE))
+
+        store1.saveMainModuleOrder(movedDown)
+        val store2 = AppSettingsStore(backing)
+        assertEquals(movedDown, store2.loadMainModuleOrder())
+    }
+
+    @Test
+    fun appChannelPrimaryDisplayFormatsAndPersists() {
+        val backing = InMemoryStorage()
+        val store1 = AppSettingsStore(backing)
+        assertEquals(AppChannelPrimaryDisplay.CHANNEL_NAME, store1.loadAppChannelPrimaryDisplay())
+
+        val (nameMain, nameBanner) = AppChannelPrimaryDisplay.formatDisplay(
+            groupName = "默认分组",
+            channelName = "白云",
+            formattedFreq = "439.350.000 MHz",
+            extraTag = " · DUP- TONE",
+            mode = AppChannelPrimaryDisplay.CHANNEL_NAME
+        )
+        assertEquals("白云", nameMain)
+        assertEquals("默认分组 · 439.350.000 MHz · DUP- TONE", nameBanner)
+
+        val (freqMain, freqBanner) = AppChannelPrimaryDisplay.formatDisplay(
+            groupName = "默认分组",
+            channelName = "白云",
+            formattedFreq = "439.350.000 MHz",
+            extraTag = " · DUP- TONE",
+            mode = AppChannelPrimaryDisplay.FREQUENCY
+        )
+        assertEquals("439.350.000 MHz", freqMain)
+        assertEquals("默认分组 · 白云 · DUP- TONE", freqBanner)
+
+        store1.saveAppChannelPrimaryDisplay(AppChannelPrimaryDisplay.FREQUENCY)
+        store1.saveSentinelAutoRecordEnabled(true)
+        val store2 = AppSettingsStore(backing)
+        assertEquals(AppChannelPrimaryDisplay.FREQUENCY, store2.loadAppChannelPrimaryDisplay())
+        assertTrue(store2.loadSentinelAutoRecordEnabled())
+    }
+
+    @Test
+    fun peakDwellSecondsDefaultsPersistsAndClamps() {
+        val backing = InMemoryStorage()
+        val store1 = AppSettingsStore(backing)
+        assertEquals(0, AppSettingsStore.DEFAULT_PEAK_DWELL_SECONDS)
+        assertEquals(0, store1.loadPeakDwellSeconds())
+
+        store1.savePeakDwellSeconds(15)
+        assertEquals(15, AppSettingsStore(backing).loadPeakDwellSeconds())
+
+        store1.savePeakDwellSeconds(-5)
+        assertEquals(AppSettingsStore.MIN_PEAK_DWELL_SECONDS, AppSettingsStore(backing).loadPeakDwellSeconds())
+
+        store1.savePeakDwellSeconds(999)
+        assertEquals(AppSettingsStore.MAX_PEAK_DWELL_SECONDS, AppSettingsStore(backing).loadPeakDwellSeconds())
     }
 }
